@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>듀오 카메라</title>
+<meta name="description" content="보이는 그대로 찍히는 레터박스 카메라">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="듀오 카메라">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="styles.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <button id="btnFlash" class="tool" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 5 13.5h6L10 22l9-12.5h-6.5z"/></svg>
+      <span></span>
+    </button>
+    <button id="btnGrid" class="tool" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16"/></svg>
+      <span></span>
+    </button>
+    <button id="btnRatio" class="tool" type="button" aria-label="사진 비율 바꾸기">
+      <b></b>
+      <span>비율</span>
+    </button>
+    <button id="btnMirror" class="tool" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M9 7 3 17h6zM15 7l6 10h-6z"/></svg>
+      <span></span>
+    </button>
+    <button id="btnAuto" class="tool" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M6 11H5v10h14V11h-1"/></svg>
+      <span></span>
+    </button>
+    <div id="recTime" role="timer" hidden></div>
+    <div id="toast" role="status" aria-live="polite"></div>
+  </header>
+
+  <main id="middle">
+    <div id="preview">
+      <video id="video" playsinline webkit-playsinline muted autoplay disablepictureinpicture aria-label="카메라 미리보기"></video>
+      <div id="grid" aria-hidden="true" hidden></div>
+      <div id="focusRing" aria-hidden="true"></div>
+    </div>
+    <div id="zoom" role="group" aria-label="줌"></div>
+    <section id="panel" hidden>
+      <h1 id="panelTitle"></h1>
+      <p id="panelText"></p>
+      <button id="panelBtn" type="button">다시 시도</button>
+    </section>
+  </main>
+
+  <footer id="bottom">
+    <div id="modes" role="group" aria-label="촬영 모드">
+      <button type="button" data-mode="photo" aria-label="사진 모드">PHOTO</button>
+      <button type="button" data-mode="video" aria-label="동영상 모드">VIDEO</button>
+    </div>
+    <div id="controls">
+      <button id="btnThumb" type="button" aria-label="최근 촬영 보기" disabled>
+        <img alt="" hidden>
+        <i id="badge" hidden></i>
+      </button>
+      <button id="btnShutter" type="button" aria-label="촬영"><span></span></button>
+      <button id="btnFlip" type="button" aria-label="전면 후면 카메라 전환">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4l1.7-2M20 20v-5h-5"/></svg>
+      </button>
+    </div>
+  </footer>
+</div>
+
+<div id="viewer" role="dialog" aria-modal="true" aria-label="촬영한 사진과 동영상" hidden>
+  <div id="viewerTop">
+    <button id="vClose" type="button">닫기</button>
+    <span id="vInfo"></span>
+    <button id="vDelete" type="button">삭제</button>
+  </div>
+  <div id="viewerMedia"></div>
+  <div id="viewerBottom">
+    <button id="vPrev" type="button" aria-label="이전">&lt;</button>
+    <button id="vSave" type="button">저장</button>
+    <button id="vSaveAll" type="button"></button>
+    <button id="vNext" type="button" aria-label="다음">&gt;</button>
+  </div>
+  <p id="vHint">공유 창에서 "이미지 저장" 또는 "비디오 저장"을 누르면 사진 앱에 들어갑니다.</p>
+</div>
+
+<noscript>이 앱은 자바스크립트가 필요합니다.</noscript>
+</body>
+</html>
