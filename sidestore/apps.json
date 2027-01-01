@@ -16,6 +16,16 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "1.0.13",
+          "buildVersion": "13",
+          "date": "2027-01-01T10:44:33Z",
+          "localizedDescription": "자동 빌드 13",
+          "downloadURL": "https://github.com/go2god4u-glitch/duo-camera-web/releases/download/build-13/DuoCamera-unsigned.ipa",
+          "size": 691832,
+          "sha256": "b3c08a52b3a51f61fd0783f195a6dfd3a54952051d261698d9cab3b4dc9d0c55",
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.12",
           "buildVersion": "12",
           "date": "2027-01-01T10:12:27Z",
