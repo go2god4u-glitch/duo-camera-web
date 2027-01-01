@@ -16,6 +16,16 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "1.0.14",
+          "buildVersion": "14",
+          "date": "2027-01-01T12:51:36Z",
+          "localizedDescription": "자동 빌드 14",
+          "downloadURL": "https://github.com/go2god4u-glitch/duo-camera-web/releases/download/build-14/DuoCamera-unsigned.ipa",
+          "size": 687461,
+          "sha256": "53e3c08b4c9f95287ffa6104b7dad78c065e97c6d6cb3c0aec9a569d32c64eff",
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.13",
           "buildVersion": "13",
           "date": "2027-01-01T10:44:33Z",
@@ -103,16 +113,6 @@
           "downloadURL": "https://github.com/go2god4u-glitch/duo-camera-web/releases/download/build-5/DuoCamera-unsigned.ipa",
           "size": 540275,
           "sha256": "0f36035afeac8da8cf4bc20d991c32e65b257ec5dbdab0bf18ce76119cc22710",
-          "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.0.3",
-          "buildVersion": "3",
-          "date": "2027-01-01T04:02:19Z",
-          "localizedDescription": "자동 빌드 3",
-          "downloadURL": "https://github.com/go2god4u-glitch/duo-camera-web/releases/download/build-3/DuoCamera-unsigned.ipa",
-          "size": 489692,
-          "sha256": "e7fed1cde4d71a0a8eeefd8d1f2e9caa64e2a353bc394410f86c8fbd54364689",
           "minOSVersion": "17.0"
         }
       ],
