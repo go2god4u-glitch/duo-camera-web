@@ -91,66 +91,48 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 #video.blink { animation: blink .18s; }
 @keyframes blink { 0%, 60% { opacity: 0; } 100% { opacity: 1; } }
 
-/* 격자. 6x6 으로 나누고 3분할 선만 조금 더 진하다. 인물 표시도 여기에 함께 넣고, 자리는 촬영 프레임의 비율로 정한다.
-   전신(.full)은 왼쪽, 상반신(.half)은 오른쪽에서 시작해 라벨이 서로 겹치지 않는다 */
+/* 황금비 격자. 주 선(.major)은 0.382 와 0.618, 2차 선(.minor)은 0.236 과 0.764 이고 자리는 촬영 프레임의 비율로 정한다.
+   얇은 그라데이션 배경은 실제 아이폰에서 가로선이 희미해서, 가로와 세로를 같은 굵기의 요소로 그린다.
+   어두운 테두리(::before)는 밝은 하늘에서도 선이 보이게 하고, 모든 선의 아래에 깔려 교차점을 끊지 않는다.
+   위쪽 0.236 가로선(.head)은 전신 사진의 머리 위를 맞추는 자리라 다른 2차 선보다 굵다 */
 #grid {
   position: absolute;
   inset: 0;
+  isolation: isolate;
   pointer-events: none;
-  --thin: linear-gradient(rgba(255, 255, 255, .2), rgba(255, 255, 255, .2));
-  --bold: linear-gradient(rgba(255, 255, 255, .42), rgba(255, 255, 255, .42));
-  background:
-    var(--bold) 33.333% 0 / 1px 100% no-repeat,
-    var(--bold) 66.667% 0 / 1px 100% no-repeat,
-    var(--bold) 0 33.333% / 100% 1px no-repeat,
-    var(--bold) 0 66.667% / 100% 1px no-repeat,
-    var(--thin) 16.667% 0 / 1px 100% no-repeat,
-    var(--thin) 50% 0 / 1px 100% no-repeat,
-    var(--thin) 83.333% 0 / 1px 100% no-repeat,
-    var(--thin) 0 16.667% / 100% 1px no-repeat,
-    var(--thin) 0 50% / 100% 1px no-repeat,
-    var(--thin) 0 83.333% / 100% 1px no-repeat;
 }
-#grid i {
+#grid i { position: absolute; background: rgba(255, 255, 255, var(--ink)); }
+#grid i::before {
+  content: "";
   position: absolute;
-  top: calc((100% - 1px) * var(--at));
-  width: 66.667%;
-  height: 1px;
-  background: rgba(var(--tint), .6);
+  inset: -1px;
+  z-index: -1;
+  background: rgba(0, 0, 0, var(--edge));
 }
-#grid .full { --tint: 130, 220, 255; left: 0; }
-#grid .half { --tint: 255, 180, 205; right: 0; }
-#grid .head { --at: .16667; }
-#grid .feet { top: auto; bottom: 0; width: 100%; height: 2px; }
-#grid .top { --at: .125; }
-#grid .eyes { --at: .33333; }
-/* 발이 아래 끝, 머리 위가 1/6 이면 키는 프레임의 5/6 이고 머리는 그 1/7.5 이다 */
-#grid .zone {
-  top: 16.667%;
-  left: 50%;
-  width: auto;
-  height: 11.111%;
-  aspect-ratio: 3 / 4;
-  transform: translateX(-50%);
-  border: 1px solid rgba(var(--tint), .5);
+#grid .major { --w: 2px; --ink: .95; --edge: .6; }
+#grid .minor { --w: 1px; --ink: .8; --edge: .45; }
+#grid .head { --w: 2px; --ink: .9; --edge: .55; }
+#grid .v { top: 0; bottom: 0; left: calc(100% * var(--at) - var(--w) / 2); width: var(--w); }
+#grid .h { left: 0; right: 0; top: calc(100% * var(--at) - var(--w) / 2); height: var(--w); }
+#grid .a { --at: .236; }
+#grid .b { --at: .382; }
+#grid .c { --at: .618; }
+#grid .d { --at: .764; }
+/* 주 선이 만나는 네 점. 테두리가 선을 끊어야 점이 또렷하므로 선 위에 그린다 */
+#grid .dot {
+  --x: .382;
+  --y: .382;
+  left: calc(100% * var(--x) - 4px);
+  top: calc(100% * var(--y) - 4px);
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: rgba(var(--tint), .08);
+  background: #fff;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, .65);
 }
-#grid b {
-  position: absolute;
-  bottom: 100%;
-  padding: 0 .4em .1em;
-  color: rgb(var(--tint));
-  font-size: max(9px, calc(var(--u) * 2.3));
-  font-style: normal;
-  font-weight: 600;
-  line-height: 1.2;
-  white-space: nowrap;
-  text-shadow: 0 0 2px rgba(0, 0, 0, .9);
-  opacity: .8;
-}
-#grid .full b { left: 0; }
-#grid .half b { right: 0; }
+#grid .dot::before { content: none; }
+#grid .right { --x: .618; }
+#grid .low { --y: .618; }
 #focusRing {
   position: absolute;
   width: calc(var(--u) * 17);
