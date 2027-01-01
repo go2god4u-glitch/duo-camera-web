@@ -1,12 +1,13 @@
 // 파일을 고쳐 배포할 때마다 VERSION 을 올려야 새 버전이 설치된다.
 const PREFIX = 'duo-camera-';
-const VERSION = 'v12';
+const VERSION = 'v13';
 const CACHE = PREFIX + VERSION;
 const SHELL = [
   './',
   './styles.css',
   './app.js',
   './lib.js',
+  './exif.js',
   './store.js',
   './level.js',
   './faces.js',

@@ -477,8 +477,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   font: 700 calc(var(--u) * 3.2)/calc(var(--u) * 5.4) -apple-system, sans-serif;
 }
 #badge.full { background: var(--red); color: #fff; } /* 저장 공간이 거의 참 */
-#btnFlip { display: grid; place-items: center; }
-#btnFlip svg { width: 52%; height: 52%; }
+#btnFlip, #btnThumb:has(svg:not([hidden])) { display: grid; place-items: center; }
+#btnFlip svg, #btnThumb svg { width: 52%; height: 52%; }
 /* 물리 화면의 가운데에 오도록 layout() 이 정한 --shift 만큼 오른쪽으로 옮긴다 */
 #btnShutter {
   position: relative;
@@ -637,8 +637,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 .side #tools { grid-template-columns: repeat(8, 1fr); }
 .side #switches { display: grid; grid-template-columns: 1fr 1fr; column-gap: calc(var(--u) * 6); }
 
-/* 보기 화면 */
-#viewer {
+/* 보기 화면과 그 위의 휴지통 */
+#viewer, #trash {
   position: fixed;
   inset: 0;
   z-index: 10;
@@ -648,7 +648,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   padding: var(--st) var(--sr) var(--sb) var(--sl);
   font-size: calc(var(--u) * 4);
 }
-#viewerTop, #viewerBottom {
+#trash { z-index: 11; }
+#viewerTop, #viewerBottom, #trashTop {
   flex: none;
   display: flex;
   align-items: center;
@@ -656,9 +657,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   gap: calc(var(--u) * 2);
   padding: calc(var(--u) * 1.5) calc(var(--u) * 3);
 }
-#viewer button { min-width: calc(var(--u) * 12); min-height: calc(var(--u) * 11.5); padding: 0 calc(var(--u) * 2.5); }
+#viewer button, #trash button { flex: none; white-space: nowrap; min-width: calc(var(--u) * 12); min-height: calc(var(--u) * 11.5); padding: 0 calc(var(--u) * 2.5); }
 #vInfo { font-size: calc(var(--u) * 3.4); text-align: center; color: #c7c7cc; }
-#vDelete { color: var(--red); }
+#vDelete, #tClear { color: var(--red); }
 #viewer #vSave, #viewer #vSaveAll { flex: 1; border-radius: calc(var(--u) * 3); background: var(--accent); color: #000; font-weight: 700; }
 #viewer #vSaveAll { width: 100%; font-variant-numeric: tabular-nums; }
 #viewer:has(#vSaveAll:not([hidden])) #vSave { background: #2c2c2e; color: #fff; }
@@ -666,7 +667,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 #viewerAll:not(:has(> :not([hidden]))) { display: none; }
 #viewerAll p { padding-bottom: calc(var(--u) * 1.5); text-align: center; font-size: calc(var(--u) * 3.4); line-height: 1.4; color: #c7c7cc; word-break: keep-all; }
 #viewerAll #vFull { color: var(--red); }
-#viewerMedia { position: relative; flex: 1 1 0; min-height: 0; }
+#viewerMedia { position: relative; flex: 1 1 0; min-height: 0; touch-action: none; }
 #viewerMedia > * {
   position: absolute;
   inset: 0;
@@ -675,7 +676,46 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   object-fit: contain;
   -webkit-touch-callout: default;
 }
-#vHint {
+#viewerMedia > .gone { z-index: 1; pointer-events: none; } /* 휴지통으로 날아가는 사진 */
+#viewer.empty #viewerMedia, #viewer.empty #viewerBottom, #viewer.empty #vDelete { display: none; }
+#vEmpty, #tEmpty { flex: 1; display: grid; place-items: center; color: #c7c7cc; }
+/* 높이를 차지하지 않고 사진 아래쪽에 겹쳐, 나오고 들어갈 때 사진이 움직이지 않는다 */
+#undo { flex: none; position: relative; z-index: 2; height: 0; }
+#undoBar {
+  position: absolute;
+  bottom: calc(var(--u) * 2);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 1);
+  padding-left: calc(var(--u) * 5);
+  border-radius: calc(var(--u) * 6);
+  background: rgba(44, 44, 46, .95);
+  white-space: nowrap;
+}
+#viewer #btnUndo { padding: 0 calc(var(--u) * 5) 0 calc(var(--u) * 3); color: var(--accent); font-weight: 700; }
+#tTitle { font-size: calc(var(--u) * 4.2); }
+#tList {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(calc(var(--u) * 28), 1fr));
+  align-content: start;
+  gap: calc(var(--u) * 3);
+  padding: calc(var(--u) * 2) calc(var(--u) * 3);
+  list-style: none;
+}
+#tEmpty:not([hidden]) + #tList { display: none; }
+#tList li { display: flex; flex-direction: column; text-align: center; font-size: calc(var(--u) * 3.2); color: #c7c7cc; }
+#tList img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: calc(var(--u) * 2); }
+#tList span { padding: calc(var(--u) * 1.2) 0; }
+#tList button { border-radius: calc(var(--u) * 3); background: #2c2c2e; color: #fff; font-size: calc(var(--u) * 4); font-weight: 600; }
+#tHint { padding-top: calc(var(--u) * 2); }
+#vHint, #tHint {
+  text-wrap: balance;
   flex: none;
   padding: 0 calc(var(--u) * 4) calc(var(--u) * 3);
   text-align: center;

@@ -1,5 +1,6 @@
 // 찍은 사진을 사진 앱에 저장하기 전까지 IndexedDB 에 보관한다.
-// 항목: { id, name, type, blob, thumb, time, size, downloaded }. 공유가 끝난 항목은 바로 지운다
+// 항목: { id, name, type, blob, thumb, time, size, downloaded, trashed }. 공유가 끝난 항목은 바로 지운다.
+// trashed 는 휴지통에 넣은 시각이고, 0 이거나 없으면 휴지통에 없는 것
 
 const DB_NAME = 'duo-camera';
 const STORE = 'shots';
@@ -64,6 +65,13 @@ export async function blobs(ids) {
 export const put = (item) => run('readwrite', (s) => s.put(item));
 export const remove = (ids) => run('readwrite', (s) => {
   for (const id of ids) s.delete(id);
+});
+// 아직 휴지통에 있고 before 까지 들어간 것만 지운다. 다른 창에서 복구한 사진을 지우지 않게 지금 보관된 값을 본다
+export const expire = (ids, before) => run('readwrite', (s) => {
+  for (const id of ids) {
+    const req = s.get(id);
+    req.onsuccess = () => { if (req.result?.trashed && req.result.trashed <= before) s.delete(id); };
+  }
 });
 // 사진은 그대로 두고 표시만 고친다
 export const update = (id, patch) => run('readwrite', (s) => {

@@ -1,6 +1,7 @@
 import {
-  RATIOS, clamp, coverCrop, outputSize, fitBox, boxToSource, stamp, withExif, correlation,
+  RATIOS, clamp, coverCrop, outputSize, fitBox, boxToSource, stamp, correlation,
 } from './lib.js';
+import { readExif, withExif } from './exif.js';
 import * as store from './store.js';
 import { startLevel } from './level.js';
 import { startFaces } from './faces.js';
@@ -15,12 +16,17 @@ const withTimeout = (promise, ms) =>
   Promise.race([promise, sleep(ms).then(() => { throw new Error('시간 초과'); })]);
 
 const JPEG_QUALITY = 0.95;
+// iOS 는 가로 숫자로 요청해야 세로로 든 폰의 프레임을 세로로 돌려 준다. 세로 숫자로 바꾸지 말 것
+const FRAME = { width: { ideal: 4032 }, height: { ideal: 3024 } };
 const MAX_ZOOM = 10;
 const DIGITAL_MAX = 5;
 const SHARE_BATCH = 100; // 공유 창 한 번에 보낼 사진 수와 크기. 아이폰이 거절하거나 실패하면 절반씩 줄인다
 const SHARE_BYTES = 150 * 1024 * 1024;
 const FULL = 0.85; // 저장 공간을 이만큼 쓰거나 LOW 보다 적게 남으면 알린다
 const LOW = 200 * 1024 * 1024;
+const TRASH_KEEP = 24 * 60 * 60 * 1000; // 휴지통에 두는 시간(ms)
+const TRASH_CHECK = 10 * 60 * 1000; // 시간이 지난 것이 있는지 확인하는 간격(ms)
+const UNDO = 6000; // 되돌리기를 보여 주는 시간(ms)
 const BURST_MAX = 30; // 한 번에 공유할 수 있는 만큼만 연속으로 찍는다
 const BURST_GAP = 100; // ms
 const EV_MAX = 2;
@@ -40,13 +46,20 @@ const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent)
 
 const SETTINGS_KEY = 'duo-camera-settings';
 const settings = {
-  ratio: '4:3', grid: false, level: true, faces: true, qr: true, mirrorSave: true, outside: true, autoSave: true,
-  sound: true, darkHint: true, gameLevel: true, lockSound: false,
+  ratio: '4:3', grid: false, level: true, faces: true, qr: true, mirrorSave: true, outside: true, autoSave: false,
+  sound: true, darkHint: true, gameLevel: true,
 };
 try {
   Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY)));
 } catch { /* 기본값 사용 */ }
 delete settings.autoShare; // 예전의 자동 공유. autoSave(촬영 후 바로 저장 창)로 바뀌었다
+delete settings.lockSound; // 예전의 수평 고정 소리. 진동으로 바뀌었다
+// v13 에서 바로 저장 창의 기본값이 끔으로 바뀌었다. 켜 둔 채 쓰던 사람도 한 번만 끄고, 그 뒤에 켠 것은 지킨다
+if (!(settings.rev >= 13)) {
+  settings.autoSave = false;
+  settings.rev = 13;
+  saveSettings();
+}
 if (!Object.hasOwn(RATIOS, settings.ratio)) settings.ratio = '4:3';
 
 function saveSettings() {
@@ -84,9 +97,10 @@ let luma = 255; // 화면의 평균 밝기(0~255)
 
 let toastTimer = 0;
 const HINT = $('vHint').textContent;
+const TRASH_HINT = $('tHint').textContent;
 // 안내는 + 버튼 줄에 나온다. 보기 화면이 그 위를 덮으므로 그쪽 안내 줄에도 같은 문구를 보인다
 function toast(text, ms = 3500) {
-  $('toast').textContent = $('vHint').textContent = text;
+  $('toast').textContent = $('vHint').textContent = $('tHint').textContent = text;
   $('toast').classList.add('show');
   $('vHint').classList.add('alert');
   clearTimeout(toastTimer);
@@ -94,6 +108,7 @@ function toast(text, ms = 3500) {
     $('toast').classList.remove('show');
     $('vHint').classList.remove('alert');
     $('vHint').textContent = HINT;
+    $('tHint').textContent = TRASH_HINT;
   }, ms);
 }
 
@@ -266,9 +281,7 @@ function render() {
   setLabel('btnFaces', '얼굴', settings.faces, `얼굴 인식 ${onOff(settings.faces)}`);
   setLabel('btnQR', 'QR 코드', settings.qr, `QR 코드 인식 ${onOff(settings.qr)}`);
   setSwitch('btnGame', settings.gameLevel);
-  setSwitch('btnLockSound', settings.lockSound);
   $('btnGame').disabled = !settings.level;
-  $('btnLockSound').disabled = !settings.level || !settings.gameLevel;
   setSwitch('btnAuto', settings.autoSave);
   setSwitch('btnSound', settings.sound);
   setSwitch('btnMirror', settings.mirrorSave);
@@ -281,7 +294,7 @@ function render() {
   $('btnMore').classList.toggle('on', kept.length > 0);
   $('btnMore').setAttribute('aria-label', ['카메라 설정', ...kept].join(', '));
   $('grid').hidden = !settings.grid;
-  $('btnThumb').disabled = !shots.length;
+  $('btnThumb').disabled = !shots.length && !trash.length;
   renderTune();
   renderZoom();
   layout();
@@ -324,12 +337,10 @@ function closeStream() {
 }
 
 function videoConstraints() {
-  // iOS 는 가로 숫자로 요청해야 세로로 든 폰의 프레임을 세로로 돌려 준다. 세로 숫자로 바꾸지 말 것
-  const size = { width: { ideal: 4032 }, height: { ideal: 3024 } };
   const id = lensId(lens);
   return id
-    ? { deviceId: { exact: id }, ...size }
-    : { facingMode: { ideal: facing }, ...size };
+    ? { deviceId: { exact: id }, ...FRAME }
+    : { facingMode: { ideal: facing }, ...FRAME };
 }
 
 async function requestStream() {
@@ -347,6 +358,33 @@ async function requestStream() {
   throw firstError;
 }
 
+// 4:3 사진에 쓸 수 있는 화소 수. 화소가 많아도 옆으로만 길면 이득이 없다
+function usable({ width, height }) {
+  if (!width || !height) return 0;
+  const c = coverCrop(Math.max(width, height), Math.min(width, height), RATIOS['4:3']);
+  return c.w * c.h;
+}
+
+// 카메라가 지금보다 큰 크기를 낼 수 있다고 알려 주면 그 크기로 올린다. 커지지 않으면 처음 크기로 돌려놓는다
+async function raiseSize(t) {
+  const w = caps.width?.max;
+  const h = caps.height?.max;
+  const before = usable(t.getSettings?.() || {});
+  if (!before || usable({ width: w, height: h }) < before * 1.02) return;
+  const size = { width: { ideal: Math.max(w, h) }, height: { ideal: Math.min(w, h) } };
+  try {
+    await withTimeout(t.applyConstraints(size), 2000);
+    if (usable(t.getSettings()) > before * 1.02) {
+      frameSize = size;
+      keepSize = true;
+      return;
+    }
+  } catch (err) {
+    console.warn('해상도', err);
+  }
+  await withTimeout(t.applyConstraints(FRAME), 2000).catch(() => {});
+}
+
 async function openStream(my) {
   if (!navigator.mediaDevices?.getUserMedia) {
     showPanel('이 주소에서는 카메라를 쓸 수 없습니다', 'https 주소를 Safari로 열어 주세요. 다른 앱 안의 브라우저에서는 막힐 수 있습니다.', '', null);
@@ -356,6 +394,7 @@ async function openStream(my) {
   let opened;
   let t;
   let info;
+  let raise = true;
   // 카메라 이름은 권한을 받은 뒤에야 보인다. 먼저 열고 나서 배율에 맞는 렌즈가 아니면 바꿔 연다
   for (;;) {
     lens = lensFor(zoom);
@@ -380,17 +419,28 @@ async function openStream(my) {
     const id = lensId(next);
     if (id ? id === asked || id === info.deviceId : next === lens) {
       lens = next;
-      if (lens !== 'virtual' || caps.zoom?.min < 0.75) break;
-      unusable.add(id);
+      if (lens !== 'virtual' || caps.zoom?.min < 0.75) {
+        frameSize = FRAME;
+        keepSize = false;
+        if (raise) await raiseSize(t);
+        if (my !== generation) {
+          stopTracks(opened);
+          return;
+        }
+        if (t.readyState !== 'ended') break;
+        raise = false; // 크기를 올리다 카메라가 꺼졌으면 올리지 않고 다시 연다
+      } else {
+        unusable.add(id);
+      }
     }
     stopTracks(opened);
   }
 
+  info = t.getSettings?.() || {};
   stream = opened;
   track = t;
   mirrored = (info.facingMode || facing) === 'user';
   openArea = (info.width || 0) * (info.height || 0);
-  keepSize = false;
   zoomChecked = false;
 
   if (caps.zoom && caps.zoom.max > caps.zoom.min) {
@@ -475,6 +525,7 @@ const ready = () => track?.readyState === 'live' && video.videoWidth > 0 && vide
 /* ---------- 줌, 토치, 초점 (고급 제약) ---------- */
 
 let openArea = 0;
+let frameSize = FRAME; // 지금 스트림에 요청한 크기
 let keepSize = false;
 let zoomChecked = false;
 let advRun = null;
@@ -490,8 +541,7 @@ function pushAdv() {
       const t = track;
       if (!t || !Object.keys(adv).length) continue;
       try {
-        const { width, height } = videoConstraints();
-        await t.applyConstraints({ ...(keepSize && { width, height }), advanced: [{ ...adv }] });
+        await t.applyConstraints({ ...(keepSize && frameSize), advanced: [{ ...adv }] });
         const s = t.getSettings();
         if (t === track && !keepSize && s.width * s.height < openArea * 0.8) {
           // 크기 제약이 빠지면서 해상도가 떨어진 경우 크기를 함께 다시 건다
@@ -895,7 +945,8 @@ async function sensorCanvas(view, shown) {
   const api = photoApi;
   if (!api) return null;
   try {
-    const img = await decodeImage(await withTimeout(api.takePhoto(), settings.autoSave ? 2000 : 4000));
+    const blob = await withTimeout(api.takePhoto(), settings.autoSave ? 2000 : 4000);
+    const img = await decodeImage(blob);
     const w = img.naturalWidth;
     const h = img.naturalHeight;
     if (w * h >= view.w * view.h * 0.98) {
@@ -911,7 +962,9 @@ async function sensorCanvas(view, shown) {
       const [best, second] = found;
       if (best?.score > 0.9 && best.score - (second?.score ?? 0) > 0.02) {
         api.misses = 0;
-        return cropToCanvas(img, best.crop, view.flip, best.turn);
+        const info = await readExif(blob);
+        if (view.digital > 1) delete info.FocalLengthIn35mmFilm; // 잘라 확대하면 화각이 달라진다
+        return { canvas: cropToCanvas(img, best.crop, view.flip, best.turn), info };
       }
       api.misses = (api.misses || 0) + 1;
       if (best && api.misses < 2) return null;
@@ -926,7 +979,7 @@ async function sensorCanvas(view, shown) {
 // 셔터 소리. 파일 없이 짧은 잡음 두 번으로 만들고, 무음 스위치를 따르며 듣던 음악은 끊지 않는다
 let audio = null;
 function wakeAudio() {
-  if (!(settings.sound || settings.lockSound) || !window.AudioContext) return;
+  if (!settings.sound || !window.AudioContext) return;
   try {
     if (navigator.audioSession) navigator.audioSession.type = 'ambient';
     audio ||= new AudioContext();
@@ -948,23 +1001,23 @@ function click(volume = 0.5, beats = [0, 0.07]) {
   }
 }
 
-// 게임 수평계가 고정될 때의 짧은 두 음
-function lockChime() {
-  if (!settings.lockSound || audio?.state !== 'running' || document.hidden || !$('viewer').hidden) return;
-  [880, 1320].forEach((pitch, i) => {
-    const at = audio.currentTime + i * 0.07;
-    const tone = audio.createOscillator();
-    const gain = audio.createGain();
-    tone.frequency.value = pitch;
-    gain.gain.setValueAtTime(0.2, at);
-    gain.gain.exponentialRampToValueAtTime(0.001, at + 0.12);
-    tone.connect(gain).connect(audio.destination);
-    tone.start(at);
-    tone.stop(at + 0.12);
-  });
+// 게임 수평계가 고정되는 순간의 진동. iOS 18 부터의 Safari 는 진동 기능이 없는 대신 스위치가 바뀔 때 시스템이
+// 진동을 내므로 숨긴 스위치의 라벨을 누른다. 숨겨져 있어 포커스와 화면 읽기에는 걸리지 않는다.
+// iOS 26.5 부터는 직접 누르지 않은 스위치에는 진동이 안 날 수 있다. 그때는 화면의 LOCK 으로만 알린다
+function lockBuzz() {
+  if (document.hidden || !$('viewer').hidden) return;
+  if ('switch' in HTMLInputElement.prototype) $('haptic').click();
+  else if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(30); // 누른 적이 없으면 브라우저가 막는다
 }
-// 소리는 화면을 누른 뒤에만 낼 수 있다
-document.addEventListener('click', () => { if (settings.lockSound) wakeAudio(); }, true);
+
+// EXIF 에 적을 카메라 정보. 브라우저가 알려 주는 것만 쓴다. 아이폰은 기종까지는 알려 주지 않는다
+function cameraInfo() {
+  const name = track.label?.normalize('NFC').trim();
+  return {
+    ...(/^(iPhone|iPad)$/.test(navigator.platform) && { Make: 'Apple', Model: navigator.platform }),
+    ...(name && { LensModel: name }),
+  };
+}
 
 // 지금 프레임을 미리보기와 똑같이 잘라 담는다
 function grab() {
@@ -976,13 +1029,13 @@ function grab() {
   video.classList.remove('blink');
   void video.offsetWidth;
   video.classList.add('blink');
-  return { view, canvas };
+  return { view, canvas, info: cameraInfo() };
 }
 
-async function saveCanvas(canvas, date) {
+async function saveCanvas(canvas, date, info) {
   applyGain(canvas);
   const thumb = makeThumb(canvas, canvas.width, canvas.height);
-  return addShot(await withExif(await toJpeg(canvas), date), thumb, date);
+  return addShot(await withExif(await toJpeg(canvas), date, info), thumb, date);
 }
 
 async function takePicture() {
@@ -1016,9 +1069,10 @@ async function takePicture() {
     const better = await sensorCanvas(shown.view, canvas);
     if (better) {
       release(canvas);
-      canvas = better;
+      canvas = better.canvas;
     }
-    item = await saveCanvas(canvas, date);
+    // 노출 같은 촬영 값은 센서 사진을 저장할 때만 그 사진의 것을 옮긴다
+    item = await saveCanvas(canvas, date, { ...shown.info, ...better?.info });
   } catch (err) {
     console.error(err);
     toast(`촬영 실패: ${err.message}`);
@@ -1072,9 +1126,9 @@ async function takeBurst() {
   try {
     while (me.going && ready() && items.length < BURST_MAX) {
       const started = performance.now();
-      const { canvas } = grab();
+      const { canvas, info } = grab();
       try {
-        items.push(await saveCanvas(canvas, new Date()));
+        items.push(await saveCanvas(canvas, new Date(), info));
       } finally {
         release(canvas);
       }
@@ -1096,13 +1150,14 @@ async function takeBurst() {
 /* ---------- 촬영 목록과 저장 ---------- */
 
 let shots = []; // 오래된 것부터
+let trash = []; // 휴지통. 먼저 넣은 것부터
 const fresh = new Set(); // 막 찍어서 곧 자동 저장 창에 넘길 것
 const unstored = new Set(); // 아직 보관되지 않아 새로고침하면 사라지는 것
 const unkept = new Set(); // 그 가운데 보관에 실패한 것. 공간이 생기면 다시 해 본다
 
 // 저장 창은 셔터를 누른 뒤 몇 초 안에만 열 수 있으므로 보관이 끝나기를 기다리지 않고 돌려준다
 function addShot(blob, thumb, date) {
-  const last = shots.at(-1)?.id || 0;
+  const last = Math.max(shots.at(-1)?.id || 0, ...trash.map((s) => s.id));
   const item = {
     id: Math.max(date.getTime(), last + 1),
     name: `IMG_${stamp(date)}_${String(date.getMilliseconds()).padStart(3, '0')}.jpg`,
@@ -1112,6 +1167,7 @@ function addShot(blob, thumb, date) {
     blob, // 보관이 끝나면 비우고, 필요할 때 보관함에서 꺼낸다
     thumb,
     downloaded: false, // 내려받기는 끝났는지 알 수 없어 지우지 않고 표시만 한다
+    trashed: 0, // 휴지통에 넣은 시각
   };
   shots.push(item);
   fresh.add(item);
@@ -1122,14 +1178,20 @@ function addShot(blob, thumb, date) {
 }
 
 async function keep(item) {
+  let sent = { ...item }; // 보관함에 실제로 들어가는 값
   try {
-    await store.put(item);
+    await store.put(sent);
+    // 보관하는 사이에 휴지통을 드나들었으면 표시를 맞춘다. 맞추는 사이에 또 바뀌어도 따라간다
+    while (item.trashed !== sent.trashed) {
+      sent = { trashed: item.trashed };
+      await store.update(item.id, sent);
+    }
     unstored.delete(item);
     unkept.delete(item);
     lighten(item);
   } catch (err) {
     console.warn('보관 실패', err);
-    if (shots.includes(item)) unkept.add(item);
+    if (shots.includes(item) || trash.includes(item)) unkept.add(item);
     toast('임시 보관 공간이 부족합니다. 앱을 닫기 전에 지금 저장하세요.', 6000);
   }
   checkStorage();
@@ -1161,8 +1223,9 @@ function renderThumb() {
   const n = unsaved().length;
   $('badge').textContent = n > 999 ? '999+' : n;
   $('badge').hidden = !n;
-  $('btnThumb').disabled = !last;
-  $('btnThumb').setAttribute('aria-label', n ? `최근 촬영 보기, 저장 안 한 항목 ${n}개` : '최근 촬영 보기');
+  $('btnThumb').disabled = !last && !trash.length;
+  $('btnThumb').querySelector('svg').toggleAttribute('hidden', !!last || !trash.length);
+  $('btnThumb').setAttribute('aria-label', !last && trash.length ? '휴지통 보기' : n ? `최근 촬영 보기, 저장 안 한 항목 ${n}개` : '최근 촬영 보기');
 }
 
 const toFile = (s, blob = s.blob) => new File([blob], s.name, { type: s.type, lastModified: s.time });
@@ -1191,7 +1254,7 @@ function shareable(files) {
   return n && canShare(files.slice(0, n)) ? n : 0;
 }
 
-// 찍자마자 저장 창을 연다. 셔터를 누른 동작이 아직 유효한 동안이라 따로 누르지 않아도 된다
+// 설정을 켜 두었으면 찍자마자 저장 창을 연다. 셔터를 누른 동작이 아직 유효한 동안이라 따로 누르지 않아도 된다
 let warned = false;
 async function autoSave(items) {
   items = items.filter((s) => s.blob);
@@ -1259,24 +1322,31 @@ async function reviveCamera() {
   if (stream && track.muted && !document.hidden && !busy) restart();
 }
 
-// 목록과 보관함에서 지운다. 보고 있던 사진이 지워지면 그 자리에 온 사진을, 남은 것이 없으면 보기 화면을 닫는다
-function discard(batch) {
+// 목록에서 뺀다. 보고 있던 사진이 빠지면 그 자리에 온 사진을 본다
+function leave(batch) {
   const gone = new Set(batch);
   const before = shots.slice(0, Math.max(0, shots.indexOf(viewing))).filter((s) => !gone.has(s)).length;
   shots = shots.filter((s) => !gone.has(s));
   if (gone.has(viewing)) viewing = shots[Math.min(before, shots.length - 1)];
+}
+
+// 목록과 휴지통과 보관함에서 지운다. 남은 것이 없으면 보기 화면을 닫는다
+function discard(batch, remove = store.remove) {
+  const gone = new Set(batch);
+  leave(batch);
+  trash = trash.filter((s) => !gone.has(s));
   for (const s of batch) {
     unstored.delete(s);
     unkept.delete(s);
   }
   renderThumb();
   if (!$('viewer').hidden) renderViewer();
-  forget(batch);
+  forget(batch, remove);
 }
 
-async function forget(batch) {
+async function forget(batch, remove = store.remove) {
   if (!batch.length) return;
-  await store.remove(batch.map((s) => s.id)).catch((err) => console.warn('삭제 실패', err));
+  await remove(batch.map((s) => s.id)).catch((err) => console.warn('삭제 실패', err));
   for (const s of unkept) keep(s);
   checkStorage();
 }
@@ -1386,8 +1456,18 @@ let viewFile = null; // 보고 있는 사진의 파일. 누르는 순간 바로 
 
 function renderViewer() {
   if (!shots.includes(viewing)) viewing = shots.at(-1);
-  if (!viewing) {
+  if (!viewing && !trash.length) {
     closeViewer();
+    return;
+  }
+  renderTrash();
+  // 마지막 사진을 휴지통에 넣었으면 되돌리거나 휴지통을 열 수 있게 빈 화면을 남긴다
+  $('viewer').classList.toggle('empty', !viewing);
+  $('vEmpty').hidden = !!viewing;
+  if (!viewing) {
+    clearMedia();
+    $('vInfo').textContent = '';
+    renderSaveAll();
     return;
   }
   const i = shots.indexOf(viewing);
@@ -1430,13 +1510,16 @@ async function showMedia(s) {
     el.poster = s.thumb;
   } else {
     el.alt = '촬영한 사진';
+    el.draggable = false; // 컴퓨터에서 쓸어 올릴 때 그림이 끌려 나오지 않게 한다
   }
   el.src = viewUrl;
   $('viewerMedia').append(el);
 }
 
+const mediaShown = () => $('viewerMedia').querySelector(':scope > :not(.gone)'); // .gone 은 날아가는 중인 사진
+
 function clearMedia() {
-  const el = $('viewerMedia').firstElementChild;
+  const el = mediaShown();
   if (el?.tagName === 'VIDEO') {
     el.pause();
     el.removeAttribute('src');
@@ -1452,6 +1535,8 @@ function clearMedia() {
 function closeViewer() {
   clearMedia();
   resetBatch();
+  hideUndo();
+  showTrash(false);
   viewing = null;
   $('viewer').hidden = true;
   if (stream && track.muted) restart(); // 동영상 재생이 카메라를 멈춘 경우
@@ -1469,6 +1554,7 @@ $('btnThumb').addEventListener('click', () => {
   $('viewer').hidden = false;
   checkStorage();
   renderViewer();
+  if (!shots.length) showTrash(true);
 });
 $('vClose').addEventListener('click', closeViewer);
 $('vPrev').addEventListener('click', () => step(-1));
@@ -1479,10 +1565,183 @@ $('vSave').addEventListener('click', async () => {
   if (!canShare([viewFile])) download(s, viewFile);
   else if (await share([viewFile]) === 'saved') discard([s]);
 });
-$('vDelete').addEventListener('click', () => {
-  if (!viewing.downloaded && !confirm('아직 저장하지 않은 항목입니다. 삭제할까요?')) return;
-  discard([viewing]);
+$('vDelete').addEventListener('click', () => toTrash());
+
+/* ---------- 휴지통 ---------- */
+
+// 보고 있는 사진을 위로 날려 보내고 휴지통에 넣는다. from: 쓸어 올린 만큼 이미 옮겨진 거리(px)
+function toTrash(from = 0) {
+  const item = viewing;
+  if (!item || viewShown !== item) return;
+  flyAway(from);
+  leave([item]);
+  item.trashed = Date.now();
+  trash.push(item);
+  // 아직 보관 중이면 보관이 끝날 때 keep 이 표시한다
+  if (!unstored.has(item)) store.update(item.id, { trashed: item.trashed }).catch((err) => console.warn('휴지통 표시 실패', err));
+  renderThumb();
+  renderViewer();
+  offerUndo(item);
+}
+
+// 사진은 떼어 내 따로 날리므로 그동안에도 다음 사진을 보고 누를 수 있다
+function flyAway(from) {
+  const el = mediaShown();
+  if (!el) return;
+  el.classList.add('gone');
+  if (el.tagName === 'VIDEO') el.pause();
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const to = still ? from : -(el.getBoundingClientRect().bottom - from);
+  el.animate([
+    { transform: `translateY(${from}px)`, opacity: 1 },
+    { transform: `translateY(${to}px) scale(${still ? 1 : 0.7})`, opacity: 0 },
+  ], { duration: 320, easing: 'cubic-bezier(.3, 0, .7, 1)', fill: 'forwards' }).finished.catch(() => {}).then(() => el.remove());
+}
+
+// 복구했다고 보인 사진이 나중에 지워지지 않게 보관함의 표시를 먼저 지운다
+async function restore(item) {
+  if (!trash.includes(item)) return false;
+  if (!unstored.has(item)) {
+    try {
+      await store.update(item.id, { trashed: 0 });
+    } catch (err) {
+      console.warn('복구 실패', err);
+      toast('복구하지 못했습니다. 다시 눌러 주세요.');
+      return false;
+    }
+    if (!trash.includes(item)) return false;
+  }
+  trash = trash.filter((s) => s !== item);
+  item.trashed = 0;
+  shots = [...shots, item].sort((a, b) => a.id - b.id);
+  if (undoing === item) hideUndo();
+  renderThumb();
+  if (!$('viewer').hidden) renderViewer();
+  return true;
+}
+
+let undoing = null; // 되돌릴 수 있는 마지막 사진
+let undoTimer = 0;
+function offerUndo(item) {
+  undoing = item;
+  $('undoBar').hidden = false;
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(hideUndo, UNDO);
+}
+function hideUndo() {
+  clearTimeout(undoTimer);
+  undoing = null;
+  $('undoBar').hidden = true;
+}
+$('btnUndo').addEventListener('click', async () => {
+  const item = undoing;
+  if (!item || !await restore(item) || $('viewer').hidden) return;
+  viewing = item;
+  renderViewer();
 });
+
+// 넣은 지 하루가 지난 것을 지운다
+function purgeTrash() {
+  const before = Date.now() - TRASH_KEEP;
+  const old = trash.filter((s) => s.trashed <= before);
+  if (old.length) discard(old, (ids) => store.expire(ids, before));
+  else if (!$('trash').hidden) renderTrash(); // 남은 시간
+}
+setInterval(purgeTrash, TRASH_CHECK);
+
+function leftText(item) {
+  const minutes = Math.max(1, Math.ceil((item.trashed + TRASH_KEEP - Date.now()) / 60_000));
+  return minutes < 60 ? `${minutes}분 남음` : `${Math.min(24, Math.floor(minutes / 60))}시간 남음`;
+}
+
+function renderTrash() {
+  $('vTrash').textContent = `휴지통 ${trash.length}`;
+  if ($('trash').hidden) return;
+  $('tTitle').textContent = `휴지통 (${trash.length})`;
+  $('tClear').disabled = !trash.length;
+  $('tEmpty').hidden = !!trash.length;
+  const top = $('tList').scrollTop;
+  $('tList').replaceChildren(...trash.toReversed().map((s) => {
+    const li = document.createElement('li');
+    const img = document.createElement('img');
+    img.src = s.thumb;
+    img.alt = '';
+    const left = document.createElement('span');
+    left.textContent = leftText(s);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = '복구';
+    button.addEventListener('click', () => restore(s));
+    li.append(img, left, button);
+    return li;
+  }));
+  $('tList').scrollTop = top;
+}
+
+function showTrash(open) {
+  if ($('trash').hidden === !open) return;
+  $('trash').hidden = !open;
+  $('viewer').inert = open;
+  if (open) {
+    hideUndo();
+    purgeTrash();
+    renderTrash();
+  } else $('tList').replaceChildren();
+  $(open ? 'tClose' : 'vTrash').focus({ preventScroll: true });
+}
+$('vTrash').addEventListener('click', () => showTrash(true));
+$('tClose').addEventListener('click', () => {
+  showTrash(false);
+  if (!shots.length) closeViewer();
+});
+$('tClear').addEventListener('click', () => {
+  const items = [...trash];
+  if (!confirm(`휴지통의 사진 ${items.length}장을 완전히 지울까요? 되돌릴 수 없습니다.`)) return;
+  discard(items, (ids) => store.expire(ids, Infinity));
+});
+
+// 위로 쓸어 올리기. 옆이나 아래로 움직이기 시작했거나 손가락이 둘이면 쓸어 올리기로 보지 않는다
+let swipe = null; // { id, x, y, el, dy, speed, at, up: 위로 쓰는 중인지 }
+$('viewerMedia').addEventListener('pointerdown', (e) => {
+  if (swipe) {
+    endSwipe(false);
+    return;
+  }
+  const el = mediaShown();
+  if (!el || !e.isPrimary || e.button) return;
+  swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, el, dy: 0, speed: 0, at: e.timeStamp, up: false };
+});
+$('viewerMedia').addEventListener('pointermove', (e) => {
+  if (e.pointerId !== swipe?.id) return;
+  const dx = e.clientX - swipe.x;
+  const dy = e.clientY - swipe.y;
+  if (!swipe.up) {
+    if (Math.hypot(dx, dy) < 10) return;
+    if (dy > 0 || Math.abs(dx) > Math.abs(dy) * 0.8 || swipe.el !== mediaShown()) {
+      swipe = null;
+      return;
+    }
+    swipe.up = true;
+    $('viewerMedia').setPointerCapture(e.pointerId);
+  }
+  const ms = e.timeStamp - swipe.at;
+  if (ms > 0) swipe.speed = swipe.speed * 0.4 + (dy - swipe.dy) / ms * 0.6;
+  swipe.at = e.timeStamp;
+  swipe.dy = dy;
+  swipe.el.style.transform = `translateY(${Math.min(0, dy)}px)`;
+});
+function endSwipe(done, now = 0) {
+  const { el, dy, speed, at, up } = swipe;
+  swipe = null;
+  if (!up) return;
+  el.style.transform = '';
+  if (el !== mediaShown()) return; // 쓰는 사이에 다른 사진으로 바뀌었다
+  const fast = speed < -0.5 && dy < -30 && now - at < 100; // 멈췄다 놓은 것은 튕긴 것이 아니다
+  if (done && (fast || dy < -$('viewerMedia').clientHeight * 0.22)) toTrash(dy);
+  else if (dy < 0) el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 200, easing: 'ease-out' });
+}
+window.addEventListener('pointerup', (e) => { if (e.pointerId === swipe?.id) endSwipe(true, e.timeStamp); });
+window.addEventListener('pointercancel', (e) => { if (e.pointerId === swipe?.id) endSwipe(false); });
 
 /* ---------- 버튼 ---------- */
 
@@ -1571,10 +1830,6 @@ toggle('btnLevel', () => {
 toggle('btnGame', () => {
   settings.gameLevel = !settings.gameLevel;
   level.refresh();
-});
-toggle('btnLockSound', () => {
-  settings.lockSound = !settings.lockSound;
-  wakeAudio();
 });
 toggle('btnRatio', () => {
   const names = Object.keys(RATIOS);
@@ -1706,6 +1961,7 @@ document.addEventListener('visibilitychange', () => {
       return;
     }
     worker?.update().catch(() => {});
+    purgeTrash();
   }
   restart();
 });
@@ -1724,7 +1980,7 @@ navigator.storage?.persist?.().catch(() => {});
 
 store.loadAll().then((saved) => {
   // 불러오는 사이에 찍은 사진이 있을 수 있다
-  const known = new Set(shots.map((s) => s.id));
+  const known = new Set([...shots, ...trash].map((s) => s.id));
   // v11 까지는 공유한 항목을 표시만 하고 남겨 두었다. 공유 창이 없는 브라우저에서는 그 표시가
   // 내려받기였으므로 지우지 않고 내려받음으로 바꿔 둔다
   const old = saved.filter((s) => s.shared);
@@ -1736,7 +1992,10 @@ store.loadAll().then((saved) => {
       store.update(s.id, { shared: false, downloaded: true }).catch((err) => console.warn('보관 상태 갱신 실패', err));
     }
   }
-  shots = [...saved.filter((s) => !s.shared && !known.has(s.id)), ...shots];
+  const mine = saved.filter((s) => !s.shared && !known.has(s.id));
+  shots = [...mine.filter((s) => !s.trashed), ...shots];
+  trash = [...mine.filter((s) => s.trashed).sort((a, b) => a.trashed - b.trashed), ...trash];
+  purgeTrash();
   renderThumb();
   if (!$('viewer').hidden) renderViewer();
   checkStorage();
@@ -1747,7 +2006,7 @@ const level = startLevel({
   layer: $('level'),
   enabled: () => settings.level,
   game: () => settings.gameLevel,
-  onLock: lockChime,
+  onLock: lockBuzz,
   hint: () => toast('화면을 한 번 누르고 허용하면 수평이 켜집니다', 6000),
 });
 // 안 보일 때와 사진을 만드는 동안에는 쉰다
