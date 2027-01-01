@@ -281,6 +281,10 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   stroke-linejoin: miter;
   filter: drop-shadow(0 0 calc(var(--s) * .3) rgba(0, 0, 0, .7));
 }
+/* C 는 눈금이 짧고 적어 밝은 배경에 묻히기 쉽다(v24). 막대의 어두운 테두리처럼 눈금 둘레를 좁고 진하게 한 번, 넓게 한 번 두른다 */
+#level[data-hud=C] .pitch {
+  filter: drop-shadow(0 0 calc(var(--s) * .12) rgba(0, 0, 0, .9)) drop-shadow(0 0 calc(var(--s) * .45) rgba(0, 0, 0, .75));
+}
 /* LOCK 순간에 추가 기호가 스타일마다 다르게 짧게 자리 잡는다. A 는 부드럽게 내려앉고, B 는 조준이 걸리듯 조여 깜빡이고,
    C 는 조용히 밝아지고, D 는 양옆 눈금이 가장자리로 밀려 들어온다 */
 #level.on .pitch { animation: hud-lock-a .45s cubic-bezier(.2, .9, .3, 1); }
@@ -330,7 +334,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 }
 #level.on .lock { opacity: 1; transform: translate(-50%, -50%); transition: opacity .1s, transform .32s cubic-bezier(.3, 2.2, .5, 1); }
 @media (prefers-reduced-motion: reduce) {
-  #level.on .scope, #level.on .dot, #level.on .scope::after, #level.on .pitch { animation: none; }
+  #level.on .scope, #level.on .dot, #level.on .scope::after, #level.on[data-hud] .pitch { animation: none; }
 }
 
 /* 줌 칩. 세로 화면에서는 셔터 줄의 썸네일 옆에 왼쪽부터 놓이고, 전환 버튼 앞까지 남는 자리는 줌 눈금이 쓴다.
