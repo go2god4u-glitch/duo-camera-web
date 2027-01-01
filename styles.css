@@ -216,7 +216,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 #level.game .line, #level.game .base, #level:not(.game) .hud { display: none; }
 #level .hud {
   --s: 1cqmin;
-  --half: calc(var(--span, 100cqw) * .44);
+  --half: calc(var(--span, 100cqw) * .22); /* 막대 길이의 절반. v20 까지는 .44 로 미리보기를 거의 다 채웠다 */
   --edge: rgba(0, 0, 0, .5);
   position: absolute;
   top: 50%;
@@ -288,15 +288,6 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 #level.on .scope::after { animation: level-burst .5s ease-out; }
 @keyframes level-pulse { 50% { transform: scale(1.1); } }
 @keyframes level-burst { 0% { opacity: 1; transform: scale(.6); } 100% { opacity: 0; transform: scale(1.7); } }
-#level .deg {
-  top: calc(var(--s) * -31);
-  transform: translate(-50%, -50%);
-  font-size: calc(var(--s) * 12);
-  font-weight: 800;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  text-shadow: 0 0 calc(var(--s) * .6) #000, 0 0 calc(var(--s) * 1.5) rgba(0, 0, 0, .8);
-}
 #level .lock {
   top: 0;
   padding: calc(var(--s) * 2) calc(var(--s) * 4);

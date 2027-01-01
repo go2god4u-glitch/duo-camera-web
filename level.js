@@ -23,13 +23,11 @@ export function startLevel({ layer, enabled, hint, game, onLock }) {
   const hud = layer.querySelector('.hud');
   const bar = layer.querySelector('.bar');
   const scope = layer.querySelector('.scope');
-  const deg = layer.querySelector('.deg');
   const badge = layer.querySelector('.lock');
   let up = null; // 거른 위쪽 방향
   let last = 0;
   let state = null;
   let locked = false;
-  let degrees = 0; // 화면에 적은 각도
   let face = null; // 조준경을 맞춘 얼굴의 상자 { x, y, w }
   let seen = null; // 검출의 떨림을 거른 상자
   let lost = 0;
@@ -84,14 +82,13 @@ export function startLevel({ layer, enabled, hint, game, onLock }) {
     return { x, y, lock, grow: clamp(lock * 0.6, 4, HOME.grow), bx, by };
   }
 
-  // 배지는 얼굴 아래, 위, 기본 자리 가운데 얼굴과 막대와 각도를 가리지 않는 첫 자리에 둔다
+  // 배지는 얼굴 아래, 위, 기본 자리 가운데 얼굴과 막대를 가리지 않는 첫 자리에 둔다
   function placeBadge(x, y, r, halfW, halfH) {
     const { w, h } = BADGE;
     const side = clamp(x, w + 1 - halfW, halfW - w - 1);
     const gap = r * 1.1 + h + 1.5; // 고정되면 조준경이 1.1배까지 맥동한다
     const fits = ([bx, by]) => Math.abs(by) < halfH - h - 1
       && Math.abs(by) > h + 2.5
-      && !(Math.abs(bx) < w + 12 && Math.abs(by + 31) < h + 5)
       && !(Math.abs(bx - x) < w + r && Math.abs(by - y) < h + r);
     return [[side, y + gap], [side, y - gap], [BADGE.x, BADGE.y]].find(fits)
       || [side, clamp(y + gap, h + 1 - halfH, halfH - h - 1)];
@@ -124,17 +121,12 @@ export function startLevel({ layer, enabled, hint, game, onLock }) {
   function drawGame() {
     const off = Math.abs(state.off);
     layer.classList.toggle('near', off <= NEAR);
-    // 눕혀 들면 글자까지 통째로 돌리고, 막대 길이는 그 방향의 미리보기 폭에 맞춘다
+    // 눕혀 들면 배지까지 통째로 돌리고, 막대 길이는 그 방향의 미리보기 폭에 맞춘다
     hud.style.transform = `rotate(${state.base}deg)`;
     hud.style.setProperty('--span', state.base % 180 ? '100cqh' : '100cqw');
     hud.style.setProperty('--open', state.level ? 0 : clamp((off - 1) / (NEAR - 1), 0, 1).toFixed(3));
     drawScope();
     bar.style.transform = `rotate(${state.level ? 0 : state.off.toFixed(2)}deg)`;
-    // 0.1도 경계에서 숫자가 떨리지 않게 한다
-    if (!deg.textContent || Math.abs(off - degrees) > 0.07) {
-      degrees = off;
-      deg.textContent = `${off.toFixed(1)}°`;
-    }
   }
   const refresh = () => { frame ||= requestAnimationFrame(draw); };
 
