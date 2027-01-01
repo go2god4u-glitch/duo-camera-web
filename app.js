@@ -18,6 +18,9 @@ const DIGITAL_MAX = 5;
 const KEEP_SHARED = 20; // 이미 저장(공유)한 항목은 최근 것만 남긴다
 const SHARE_BATCH = 30;
 const CONTROLS = 40; // 미리보기 아래 컨트롤(줌 칩 + 하단 바)의 전체 높이. styles.css 의 --c 단위
+const COMPACT = 19; // 모든 컨트롤을 한 줄로 합쳤을 때의 높이
+const COMPACT_LEFT = 58; // 그 한 줄에서 셔터 가운데의 왼쪽에 필요한 너비
+const COMPACT_RIGHT = 41; // 오른쪽에 필요한 너비
 
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent)
   || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -26,7 +29,7 @@ const canRecord = typeof MediaRecorder !== 'undefined';
 /* ---------- 설정 ---------- */
 
 const SETTINGS_KEY = 'duo-camera-settings';
-const settings = { ratio: '4:3', grid: false, mirrorSave: true, autoShare: false };
+const settings = { ratio: '4:3', grid: false, mirrorSave: true, outside: true, autoShare: false };
 try {
   Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY)));
 } catch { /* 기본값 사용 */ }
@@ -42,8 +45,10 @@ function saveSettings() {
 
 let mode = 'photo';
 let facing = 'environment';
-let lens = 'main'; // 'ultra' = 별도 초광각 카메라로 전환한 상태
-let ultraId = null;
+let lens = 'main'; // main 광각 / ultra 초광각 / virtual 두 렌즈를 zoom 으로 오가는 가상 장치
+let lenses = {}; // 후면 렌즈별 deviceId { main, ultra, virtual }
+const failed = new Set(); // 이번에 열지 못한 deviceId
+const unusable = new Set(); // zoom 으로 렌즈가 바뀌지 않는 가상 장치의 deviceId
 let mainMinZoom = 1;
 let zoom = 1; // 화면에 표시하는 배율
 let digital = 1; // 그중 우리가 잘라서 만드는 배율
@@ -63,7 +68,7 @@ let rec = null;
 
 let toastTimer = 0;
 const HINT = $('vHint').textContent;
-// 안내는 모드 줄 자리에 나온다. 보기 화면이 그 위를 덮으므로 그쪽 안내 줄에도 같은 문구를 보인다
+// 안내는 + 버튼 줄에 나온다. 보기 화면이 그 위를 덮으므로 그쪽 안내 줄에도 같은 문구를 보인다
 function toast(text, ms = 3500) {
   $('toast').textContent = $('vHint').textContent = text;
   $('toast').classList.add('show');
@@ -133,22 +138,54 @@ function aspect() {
   return isPortrait() ? 1 / r : r;
 }
 
+// 물리 화면의 가로 가운데를 앱 안의 x 좌표로 돌려준다. 앞면 화면은 오른쪽 띠를 시스템 상태 열이 써서
+// 앱이 물리 화면보다 좁다. 띠를 safe area 로 알려 주는 경우에는 앱 너비가 곧 물리 화면 너비다.
+const FRONT_CENTER = 352 / 577; // 실제 앞면 화면에서 잰 물리 가운데 / 앱 너비
+const OLD_PHONES = ['320x568', '375x667', '414x736']; // 앞면 화면과 비율이 비슷하지만 상태 열이 없다
+function screenCenter(W, H, insetRight) {
+  if (W > H || !(isIOS || matchMedia('(pointer: coarse)').matches)) return W / 2;
+  const short = Math.min(screen.width, screen.height);
+  const long = Math.max(screen.width, screen.height);
+  // 띠가 너무 넓으면 상태 열이 아니라 화면을 나눠 쓰는 것이다
+  if (short > W + 1) return W > short * 0.75 ? short / 2 : W / 2;
+  // 화면 크기도 앱 크기로만 알려 주면 잰 비율을 쓴다
+  const front = isIOS && !insetRight && long / short > 1.5 && long / short < 1.9 && !OLD_PHONES.includes(`${short}x${long}`);
+  return front && Math.abs(short - W) <= 1 ? W * FRONT_CENTER : W / 2;
+}
+
 function layout() {
   const W = $('app').clientWidth;
   const H = $('app').clientHeight;
   if (!W || !H) return;
   const u = Math.min(Math.min(W, H), Math.max(W, H) / 2) / 100;
-  // 4:3 미리보기가 화면 너비를 꽉 채우도록, 세로가 모자라면 컨트롤을 15% 까지 줄인다
+  // 4:3 미리보기가 화면 너비를 꽉 채우도록, 세로가 모자라면 미리보기를 좁히지 않고 컨트롤을 줄인다.
+  // 15% 줄여도 모자라면 줌 칩, + 버튼, 셔터를 한 줄로 합친다
   const pad = getComputedStyle($('app'));
-  const innerW = W - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
+  const padLeft = parseFloat(pad.paddingLeft);
+  const padRight = parseFloat(pad.paddingRight);
+  const innerW = W - padLeft - padRight;
   const innerH = H - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom);
-  const c = W > H ? u : clamp((innerH - innerW * RATIOS['4:3']) / CONTROLS, u * 0.85, u);
+  const shift = W > H ? 0 : screenCenter(W, H, padRight) - padLeft - innerW / 2;
+  const room = innerH - innerW * RATIOS['4:3'];
+  const compact = W <= H && room < CONTROLS * u * 0.85;
+  let c = u;
+  if (compact) c = clamp(Math.min(
+    room / COMPACT, (innerW / 2 + shift) / COMPACT_LEFT, (innerW / 2 - shift) / COMPACT_RIGHT,
+  ), u * 0.45, u);
+  else if (W <= H) c = clamp(room / CONTROLS, u * 0.85, u);
   root.style.setProperty('--u', `${u}px`);
   root.style.setProperty('--c', `${c}px`);
+  root.style.setProperty('--shift', `${shift}px`);
   root.classList.toggle('side', W > H);
+  root.classList.toggle('compact', compact);
+  if (compact !== ($('zoom').parentNode === $('bottom'))) {
+    if (compact) $('bottom').append($('zoom'));
+    else preview.after($('zoom'));
+  }
 
   const mid = $('middle');
-  const chips = Math.min($('zoom').offsetWidth, $('zoom').offsetHeight); // 줌 칩 띠의 두께. 세로로 세워도 같다
+  // 줌 칩 띠의 두께. 세로로 세워도 같다. 한 줄 배치에서는 하단 바 안에 있어 자리를 차지하지 않는다
+  const chips = compact ? 0 : Math.min($('zoom').offsetWidth, $('zoom').offsetHeight);
   let box = fitBox(aspect(), mid.clientWidth, mid.clientHeight - chips);
   // 가로 화면에서는 줌 칩을 미리보기 오른쪽에 세우는 편이 더 크면 그렇게 한다
   const beside = fitBox(aspect(), mid.clientWidth - chips, mid.clientHeight);
@@ -157,6 +194,33 @@ function layout() {
   root.classList.toggle('zoom-side', zoomSide);
   preview.style.width = `${box.w}px`;
   preview.style.height = `${box.h}px`;
+  // 1:1 처럼 위아래로 잘리는 비율은 그만큼 내려 프레임 밖이 양쪽에 보이게 한다
+  const vh = video.videoHeight;
+  const full = vh ? box.h * vh / coverCrop(video.videoWidth, vh, aspect()).h : box.h;
+  const drop = settings.outside && W <= H ? Math.max(0, (Math.min(mid.clientHeight - chips, full) - box.h) / 2) : 0;
+  preview.style.marginTop = `${drop}px`;
+  placeVideo();
+}
+
+// 저장과 똑같은 크롭이 촬영 프레임(#preview)에 꼭 맞도록 스트림 전체를 놓는다. 프레임 밖은 남는 영역이다
+function placeVideo() {
+  const at = $('app').getBoundingClientRect();
+  const r = preview.getBoundingClientRect();
+  const left = r.left - at.left;
+  const top = r.top - at.top;
+  const put = (el, x, y, w, h) => Object.assign(el.style, {
+    left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px`,
+  });
+  put($('shade'), left, top, r.width, r.height);
+  $('shade').hidden = !settings.outside;
+  $('stage').style.clipPath = settings.outside ? ''
+    : `inset(${top}px ${at.width - left - r.width}px ${at.height - top - r.height}px ${left}px)`;
+
+  const vw = video.videoWidth || r.width;
+  const vh = video.videoHeight || r.height;
+  const crop = coverCrop(vw, vh, aspect());
+  const k = r.width / crop.w;
+  put(video, left - crop.x * k, top - crop.y * k, vw * k, vh * k);
   video.style.transform = `scale(${mirrored ? -digital : digital}, ${digital})`;
 }
 
@@ -166,6 +230,8 @@ function setLabel(id, text, on, label = text) {
   b.setAttribute('aria-label', label);
   b.classList.toggle('on', on);
 }
+
+const setSwitch = (id, on) => $(id).setAttribute('aria-checked', on);
 
 function render() {
   root.classList.toggle('video', mode === 'video');
@@ -178,21 +244,17 @@ function render() {
   setLabel('btnFlash', flashName, lit, caps.torch ? `${flashName}${lit ? '' : ' 꺼짐'}` : '플래시, 이 카메라에서는 쓸 수 없음');
   setLabel('btnGrid', '격자', settings.grid, `격자 ${onOff(settings.grid)}`);
   setLabel('btnRatio', '비율', settings.ratio !== '4:3', `사진 비율 ${settings.ratio}`);
-  setLabel('btnMirror', '거울 저장', settings.mirrorSave,
-    settings.mirrorSave ? '전면 사진을 거울처럼 저장' : '전면 사진을 원래 방향으로 저장');
   setLabel('btnAuto', '자동 공유', settings.autoShare, `촬영 후 공유 창 자동 열기 ${onOff(settings.autoShare)}`);
+  setSwitch('btnVideo', mode === 'video');
+  setSwitch('btnMirror', settings.mirrorSave);
+  setSwitch('btnOutside', settings.outside);
+  $('btnVideo').disabled = !canRecord;
   $('btnRatio').querySelector('b').textContent = settings.ratio;
   // 시트를 닫아도 플래시가 켜진 것은 알 수 있게 한다
   $('btnMore').classList.toggle('on', lit);
   $('btnMore').setAttribute('aria-label', lit ? `카메라 설정, ${flashName}` : '카메라 설정');
   $('grid').hidden = !settings.grid;
 
-  for (const b of $('modes').children) {
-    const on = b.dataset.mode === mode;
-    b.classList.toggle('on', on);
-    b.setAttribute('aria-pressed', on);
-    if (b.dataset.mode === 'video') b.disabled = !canRecord;
-  }
   $('btnShutter').setAttribute('aria-label', mode === 'photo' ? '사진 촬영' : rec ? '녹화 정지' : '녹화 시작');
   $('btnFlip').disabled = !!rec;
   $('btnThumb').disabled = !!rec || !shots.length;
@@ -225,12 +287,14 @@ function restart() {
   return chain;
 }
 
+const stopTracks = (s) => s.getTracks().forEach((t) => t.stop());
+
 function closeStream() {
   const old = stream;
   stream = track = photoApi = nativeZoom = null;
   caps = {};
   adv = {};
-  old?.getTracks().forEach((t) => t.stop());
+  if (old) stopTracks(old);
   video.srcObject = null;
 }
 
@@ -239,8 +303,9 @@ function videoConstraints() {
   const size = mode === 'video'
     ? { width: { ideal: 1920 }, height: { ideal: 1440 }, frameRate: { ideal: 30 } }
     : { width: { ideal: 4032 }, height: { ideal: 3024 } };
-  return lens === 'ultra' && ultraId
-    ? { deviceId: { exact: ultraId }, ...size }
+  const id = lensId(lens);
+  return id
+    ? { deviceId: { exact: id }, ...size }
     : { facingMode: { ideal: facing }, ...size };
 }
 
@@ -271,25 +336,42 @@ async function openStream(my) {
     showPanel('이 주소에서는 카메라를 쓸 수 없습니다', 'https 주소를 Safari로 열어 주세요. 다른 앱 안의 브라우저에서는 막힐 수 있습니다.', '', null);
     return;
   }
+  failed.clear();
   let opened;
-  try {
-    opened = await requestStream();
-  } catch (err) {
-    if (lens !== 'ultra' || my !== generation) throw err;
-    // 초광각이 안 열리면 기본 카메라로 돌아간다
-    lens = 'main';
-    ultraId = null;
-    opened = await requestStream();
-  }
-  if (my !== generation) {
-    opened.getTracks().forEach((t) => t.stop());
-    return;
+  let t;
+  let info;
+  // 카메라 이름은 권한을 받은 뒤에야 보인다. 먼저 열고 나서 배율에 맞는 렌즈가 아니면 바꿔 연다
+  for (;;) {
+    lens = lensFor(zoom);
+    const asked = lensId(lens);
+    try {
+      opened = await requestStream();
+    } catch (err) {
+      if (!asked || my !== generation) throw err;
+      failed.add(asked); // 이 렌즈가 안 열리면 남은 렌즈로 넘어간다
+      continue;
+    }
+    await findLenses();
+    if (my !== generation) {
+      stopTracks(opened);
+      return;
+    }
+    t = opened.getVideoTracks()[0];
+    try { caps = t.getCapabilities?.() || {}; } catch { caps = {}; }
+    info = t.getSettings?.() || {};
+
+    const next = lensFor(zoom);
+    const id = lensId(next);
+    if (id ? id === asked || id === info.deviceId : next === lens) {
+      lens = next;
+      if (lens !== 'virtual' || caps.zoom?.min < 0.75) break;
+      unusable.add(id);
+    }
+    stopTracks(opened);
   }
 
   stream = opened;
-  const t = track = stream.getVideoTracks()[0];
-  try { caps = t.getCapabilities?.() || {}; } catch { caps = {}; }
-  const info = t.getSettings?.() || {};
+  track = t;
   mirrored = (info.facingMode || facing) === 'user';
   openArea = (info.width || 0) * (info.height || 0);
   keepSize = false;
@@ -297,7 +379,8 @@ async function openStream(my) {
 
   if (caps.zoom && caps.zoom.max > caps.zoom.min) {
     // 일부 안드로이드는 1배를 100 으로 보고한다
-    const unit = caps.zoom.min > 1 ? caps.zoom.min : 1;
+    // 초광각을 직접 열면 Safari 는 최소값을 0.5 로 보고하기도 한다. 어느 쪽이든 최소값이 그 렌즈의 원래 화각이다
+    const unit = lens === 'ultra' || caps.zoom.min > 1 ? caps.zoom.min : 1;
     nativeZoom = { min: caps.zoom.min / unit, max: caps.zoom.max / unit, unit };
   }
   if (lens === 'main') mainMinZoom = nativeZoom?.min ?? 1;
@@ -323,7 +406,6 @@ async function openStream(my) {
   playVideo(my);
   setZoom(zoom);
   render();
-  findUltraWide(my);
 }
 
 function playVideo(my) {
@@ -337,15 +419,39 @@ function playVideo(my) {
   });
 }
 
-async function findUltraWide(my) {
+// 이름으로 후면 렌즈를 가려낸다. 아이폰은 기기 언어에 따라 "후면 카메라", "Back Camera" 처럼 나온다
+function classifyLenses(devices) {
+  const back = devices.filter((d) => d.kind === 'videoinput' && d.deviceId)
+    .map((d) => ({ id: d.deviceId, name: d.label.normalize('NFC').trim() }))
+    .filter((d) => d.name && !/front|전면/i.test(d.name));
+  const pick = (re, not) => back.find((d) => re.test(d.name) && !not?.test(d.name))?.id || null;
+  const combined = /dual|triple|듀얼|트리플/i;
+  const ultra = /ultra[\s-]*wide|울트라\s*와이드|초광각/i;
+  return {
+    virtual: pick(/dual[\s-]*wide|듀얼\s*와이드/i) || pick(/triple|트리플/i),
+    ultra: pick(ultra, combined),
+    main: pick(/^(back|rear|후면)\s*(camera|카메라)$/i) || pick(/wide|와이드|광각/i, new RegExp(`${combined.source}|${ultra.source}`, 'i')),
+  };
+}
+
+async function findLenses() {
   try {
-    const devices = await navigator.mediaDevices.enumerateDevices();
-    if (my !== generation) return;
-    const found = devices.find((d) => d.kind === 'videoinput'
-      && /ultra[\s-]*wide|초광각/i.test(d.label) && !/front|전면/i.test(d.label));
-    ultraId = found?.deviceId || null;
-    renderZoom();
+    const devices = await withTimeout(navigator.mediaDevices.enumerateDevices(), 2000);
+    // 카메라가 꺼져 있으면 이름이 비어 온다. 그때는 알던 목록을 그대로 쓴다
+    if (devices.some((d) => d.kind === 'videoinput' && d.label)) lenses = classifyLenses(devices);
   } catch { /* 0.5x 칩만 안 보인다 */ }
+}
+
+// 전면이거나 이름을 모르면 null 이고, 이때는 facingMode 로 연다
+function lensId(name) {
+  const id = facing === 'environment' ? lenses[name] : null;
+  return id && !failed.has(id) && !unusable.has(id) ? id : null;
+}
+
+// 배율에 맞는 렌즈: 가상 장치가 있으면 늘 그것, 없으면 1배 아래는 초광각, 나머지는 광각
+function lensFor(z) {
+  if (lensId('virtual')) return 'virtual';
+  return z < 1 && z < mainMinZoom && lensId('ultra') ? 'ultra' : 'main';
 }
 
 const ready = () => track?.readyState === 'live' && video.videoWidth > 0 && video.readyState >= 2;
@@ -386,6 +492,12 @@ function pushAdv() {
 }
 
 function dropNativeZoom() {
+  if (lens === 'virtual' && !rec) {
+    // zoom 이 안 먹으면 렌즈도 바뀌지 않는다. 렌즈를 하나씩 직접 여는 방식으로 바꾼다
+    unusable.add(lensId('virtual'));
+    restart();
+    return;
+  }
   nativeZoom = null;
   delete adv.zoom;
   advDirty = true;
@@ -403,7 +515,9 @@ function setZoom(z) {
     const n = clamp(factor, nativeZoom.min, nativeZoom.max);
     digital = Math.max(1, factor / n);
     const value = n * nativeZoom.unit;
-    if (adv.zoom !== value && !(adv.zoom === undefined && n === 1)) {
+    // 처음에는 카메라가 이미 그 배율이면 건드리지 않는다. 가상 장치는 배율을 모르면 꼭 맞춘다
+    const current = adv.zoom ?? track.getSettings().zoom ?? (lens !== 'virtual' && n === 1 ? value : undefined);
+    if (current !== value) {
       adv.zoom = value;
       const pushed = pushAdv();
       if (!zoomChecked) {
@@ -432,25 +546,22 @@ async function checkNativeZoom(pushed) {
   }
 }
 
-// 칩을 누르거나 핀치가 끝났을 때: 필요하면 초광각 카메라로 넘어간다
+// 칩을 누르거나 핀치가 끝났을 때: 필요하면 그 배율의 렌즈로 카메라를 바꿔 연다
 function chooseZoom(z) {
-  const next = z < 1 && z < mainMinZoom && facing === 'environment' && ultraId ? 'ultra' : 'main';
-  if (next !== lens && !rec && !busy) {
-    lens = next;
+  if (rec || lensFor(z) === lens) {
+    setZoom(z);
+  } else if (!busy) { // 촬영 중에 다른 렌즈로 흉내 내지 않는다
     zoom = z;
     restart();
-  } else {
-    setZoom(z);
   }
 }
 
 function renderZoom() {
-  const wide = facing === 'environment' && (ultraId || lens === 'ultra') ? 0.5 : mainMinZoom;
+  const wide = lensId('virtual') || lensId('ultra') ? 0.5 : mainMinZoom;
   const levels = [1, 2];
   // 녹화 중에는 렌즈를 바꿀 수 없으므로 지금 렌즈로 되는 배율만 보인다
   const lowest = rec ? zoomMin() : Math.min(wide, zoomMin());
   if (lowest < 0.95) levels.unshift(Math.max(0.5, Math.round(lowest * 10) / 10));
-  if (zoomMax() >= 5) levels.push(5);
 
   const box = $('zoom');
   while (box.children.length > levels.length) box.lastChild.remove();
@@ -681,9 +792,9 @@ async function takePicture() {
     // 누른 순간의 프레임을 먼저 잡아 두고, 더 큰 센서 사진이 있으면 바꾼다
     canvas = cropToCanvas(video, coverCrop(view.w, view.h, view.aspect, view.digital), view.flip);
     navigator.vibrate?.(15);
-    preview.classList.remove('blink');
-    void preview.offsetWidth;
-    preview.classList.add('blink');
+    video.classList.remove('blink');
+    void video.offsetWidth;
+    video.classList.add('blink');
 
     const better = await sensorCanvas(view, canvas);
     if (better) {
@@ -1024,10 +1135,10 @@ $('btnFlip').addEventListener('click', () => {
   restart();
 });
 
-$('modes').addEventListener('click', (e) => {
-  const next = e.target.closest('button')?.dataset.mode;
-  if (!next || next === mode || rec || busy) return;
-  mode = next;
+$('btnVideo').addEventListener('click', () => {
+  if (rec || busy) return;
+  mode = mode === 'photo' ? 'video' : 'photo';
+  showSheet(false); // 이어서 마이크 안내가 나올 수 있고, 다음에 할 일은 촬영이다
   render();
   restart();
 });
@@ -1050,6 +1161,7 @@ function toggle(id, change) {
 }
 toggle('btnGrid', () => { settings.grid = !settings.grid; });
 toggle('btnMirror', () => { settings.mirrorSave = !settings.mirrorSave; });
+toggle('btnOutside', () => { settings.outside = !settings.outside; });
 toggle('btnAuto', () => { settings.autoShare = !settings.autoShare; });
 toggle('btnRatio', () => {
   const names = Object.keys(RATIOS);
