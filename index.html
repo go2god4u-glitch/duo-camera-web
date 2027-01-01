@@ -48,6 +48,7 @@
         <i class="mark"></i>
         <i class="cross"></i>
         <div class="hud">
+          <svg class="pitch" aria-hidden="true" hidden></svg>
           <div class="bar"></div>
           <i class="dot"></i>
           <div class="scope"><b></b><b></b><b></b><b></b></div>
@@ -136,6 +137,24 @@
   </div>
   <div id="switches">
     <button id="btnGame" type="button" role="switch">게임 수평계</button>
+    <div id="hudStyle" role="radiogroup" aria-labelledby="hudLabel">
+      <p><span id="hudLabel">HUD 스타일</span><small id="hudName"></small></p>
+      <button type="button" role="radio" data-hud="A" aria-label="A 여객기 HUD">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12.5h5l3.5 3.5 3.5-3.5h5M8.5 7.5V6h7v1.5M8.5 20h2.5M13 20h2.5"/></svg>
+      </button>
+      <button type="button" role="radio" data-hud="B" aria-label="B 전투기 HUD">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.8"/><path d="M4 12h5.2M14.8 12H20M12 9.2V6.8M7 3.5h3.5M13.5 3.5H17M7 20.5h3.5M13.5 20.5H17"/></svg>
+      </button>
+      <button type="button" role="radio" data-hud="C" aria-label="C 미니멀">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h4M8 12h8M10 18h4"/></svg>
+      </button>
+      <button type="button" role="radio" data-hud="D" aria-label="D 측면 피치">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 4v16M17.5 6h3M18.5 9h2M17.5 12h3M18.5 15h2M17.5 18h3M3.5 12h5.5"/><path d="M14.8 12l-3.3-2.3v4.6z" fill="currentColor"/></svg>
+      </button>
+      <button type="button" role="radio" data-hud="E" aria-label="E 기본, 수평계만">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9.5v5M21.5 9.5v5M5.5 12h4M14.5 12h4"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/></svg>
+      </button>
+    </div>
     <button id="btnAuto" type="button" role="switch">촬영 후 바로 저장 창</button>
     <button id="btnSound" type="button" role="switch">셔터 소리</button>
     <button id="btnMirror" type="button" role="switch">전면 카메라 좌우 방향 유지</button>

@@ -50,9 +50,12 @@ const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent)
 /* ---------- 설정 ---------- */
 
 const SETTINGS_KEY = 'duo-camera-settings';
+// HUD 스타일의 이름. A~D 는 피치(카메라를 위아래로 기울인 정도)를 함께 보이고, E 는 v22 까지의 게임 수평계 그대로다
+const HUD_STYLES = { A: '여객기', B: '전투기', C: '미니멀', D: '측면 피치', E: '기본' };
 const settings = {
   ratio: '4:3', grid: true, level: true, faces: true, qr: true, mirrorSave: true, outside: true, autoSave: false,
   sound: true, darkHint: true, gameLevel: true,
+  hudStyle: 'A', // 게임 수평계에 더하는 HUD 스타일(v23). 고른 적이 없으면 예전부터 쓰던 사람도 A
   holdBurst: false, // 셔터를 길게 누르면 연사. 끄면(기본) 길게 눌러 셔터 위치를 옮긴다
   shutterX: null, shutterK: null, shutterJ: null, // 옮긴 셔터 자리. null 이면 SHUTTER_HOME. J 는 줌 칩 사이에 놓았을 때 셔터 왼쪽의 칩 수
 };
@@ -70,6 +73,7 @@ if (!(settings.rev >= 15)) {
   saveSettings();
 }
 if (!Object.hasOwn(RATIOS, settings.ratio)) settings.ratio = '4:3';
+if (!Object.hasOwn(HUD_STYLES, settings.hudStyle)) settings.hudStyle = 'A';
 
 function saveSettings() {
   try {
@@ -357,6 +361,13 @@ function render() {
   setLabel('btnQR', 'QR 코드', settings.qr, `QR 코드 인식 ${onOff(settings.qr)}`);
   setSwitch('btnGame', settings.gameLevel);
   $('btnGame').disabled = !settings.level;
+  const hudOff = !settings.level || !settings.gameLevel; // HUD 스타일은 게임 수평계 위에 그린다
+  $('hudStyle').classList.toggle('off', hudOff);
+  $('hudName').textContent = `${settings.hudStyle} ${HUD_STYLES[settings.hudStyle]}`;
+  for (const b of $('hudStyle').querySelectorAll('button')) {
+    b.setAttribute('aria-checked', b.dataset.hud === settings.hudStyle);
+    b.disabled = hudOff;
+  }
   setSwitch('btnAuto', settings.autoSave);
   setSwitch('btnSound', settings.sound);
   setSwitch('btnMirror', settings.mirrorSave);
@@ -2130,6 +2141,15 @@ toggle('btnGame', () => {
   settings.gameLevel = !settings.gameLevel;
   level.refresh();
 });
+// 고르면 바로 적용하고 저장한다
+$('hudStyle').addEventListener('click', (e) => {
+  const style = e.target.closest('button')?.dataset.hud;
+  if (!style || style === settings.hudStyle) return;
+  settings.hudStyle = style;
+  saveSettings();
+  render();
+  level.refresh();
+});
 toggle('btnRatio', () => {
   const names = Object.keys(RATIOS);
   settings.ratio = names[(names.indexOf(settings.ratio) + 1) % names.length];
@@ -2308,6 +2328,8 @@ const level = startLevel({
   layer: $('level'),
   enabled: () => settings.level,
   game: () => settings.gameLevel,
+  style: () => settings.hudStyle,
+  front: () => mirrored,
   onLock: lockBuzz,
   hint: () => toast('화면을 한 번 누르고 허용하면 수평이 켜집니다', 6000),
 });

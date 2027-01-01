@@ -76,6 +76,10 @@ export function levelOf([dx, dy, z], turn, last, hold = 1.4) {
 // 두 각도의 차이(-180~180)
 const offset = (a, b) => ((a - b) % 360 + 540) % 360 - 180;
 
+// 카메라가 수평보다 위를 향한 각도(도). 수평을 향하면 0, 위를 향하면 양수다. z 는 하늘 방향(upVector)의 화면 앞쪽 성분이고,
+// 후면 카메라는 화면 뒤쪽을, 전면 카메라(front)는 화면 앞쪽을 본다
+export const pitchOf = (z, front) => Math.asin(clamp(front ? z : -z, -1, 1)) / RAD;
+
 // 두 표본의 정규화 상관(-1~1). 밝기나 노출이 달라도 같은 장면이면 1에 가깝다. 밋밋한 장면은 0
 export function correlation(a, b) {
   const mean = (v) => v.reduce((s, x) => s + x, 0) / v.length;

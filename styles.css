@@ -265,6 +265,32 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   width: calc(var(--half) - var(--s) * 4.2);
   box-shadow: 0 0 0 calc(var(--s) * .35) var(--edge), 0 0 calc(var(--s) * 4) currentColor;
 }
+/* HUD 스타일(v23)의 추가 기호. level.js 가 hud-a.js ~ hud-d.js 의 그림을 넣는다. .hud 와 함께 누우며 프레임 전체를 덮고,
+   막대와 조준경, LOCK 배지보다 아래에 그려진다. 색과 투명도는 .hud 의 것을 그대로 받아 LOCK 이면 같은 초록으로 밝아진다.
+   스타일 그림이 단독으로 볼 때와 같게 나오도록 앱 공통의 svg 선 모양은 SVG 기본값으로 되돌린다 */
+#level .pitch {
+  left: calc(var(--span, 100cqw) / -2);
+  top: calc(var(--rise, 100cqh) / -2);
+  width: var(--span, 100cqw);
+  height: var(--rise, 100cqh);
+  overflow: hidden;
+  fill: #000;
+  stroke: none;
+  stroke-width: 1;
+  stroke-linecap: butt;
+  stroke-linejoin: miter;
+  filter: drop-shadow(0 0 calc(var(--s) * .3) rgba(0, 0, 0, .7));
+}
+/* LOCK 순간에 추가 기호가 스타일마다 다르게 짧게 자리 잡는다. A 는 부드럽게 내려앉고, B 는 조준이 걸리듯 조여 깜빡이고,
+   C 는 조용히 밝아지고, D 는 양옆 눈금이 가장자리로 밀려 들어온다 */
+#level.on .pitch { animation: hud-lock-a .45s cubic-bezier(.2, .9, .3, 1); }
+#level.on[data-hud=B] .pitch { animation: hud-lock-b .5s ease-out; }
+#level.on[data-hud=C] .pitch { animation: hud-lock-c .4s ease-out; }
+#level.on[data-hud=D] .pitch { animation: hud-lock-d .45s cubic-bezier(.2, .9, .3, 1); }
+@keyframes hud-lock-a { 0% { opacity: .3; transform: scale(1.12); } 60% { opacity: 1; transform: scale(.985); } }
+@keyframes hud-lock-b { 0% { opacity: 0; transform: scale(1.3); } 35% { opacity: 1; transform: none; } 50%, 80% { opacity: .35; } 65% { opacity: 1; } }
+@keyframes hud-lock-c { 0% { opacity: .2; } }
+@keyframes hud-lock-d { 0% { opacity: .3; transform: scaleX(.9); } 60% { opacity: 1; transform: scaleX(1.01); } }
 #level .scope, #level .dot { filter: drop-shadow(0 0 calc(var(--s) * .4) rgba(0, 0, 0, .8)); }
 #level .scope b {
   --r: calc(var(--s) * (var(--lock, 12) + var(--grow, 9) * var(--open, 1)));
@@ -304,7 +330,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 }
 #level.on .lock { opacity: 1; transform: translate(-50%, -50%); transition: opacity .1s, transform .32s cubic-bezier(.3, 2.2, .5, 1); }
 @media (prefers-reduced-motion: reduce) {
-  #level.on .scope, #level.on .dot, #level.on .scope::after { animation: none; }
+  #level.on .scope, #level.on .dot, #level.on .scope::after, #level.on .pitch { animation: none; }
 }
 
 /* 줌 칩. 세로 화면에서는 셔터 줄의 썸네일 옆에 왼쪽부터 놓이고, 전환 버튼 앞까지 남는 자리는 줌 눈금이 쓴다.
@@ -618,7 +644,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 .tool.on i { color: var(--accent); }
 .tool.on .slash { display: none; }
 #switches { margin-top: calc(var(--u) * 2.5); }
-#switches button {
+#switches > button {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -628,16 +654,42 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   font-size: calc(var(--u) * 3.9);
   text-align: left;
 }
-#switches button::after {
+#switches > button::after {
   content: "";
   width: calc(var(--u) * 11.6);
   height: calc(var(--u) * 7);
   border-radius: calc(var(--u) * 3.5);
   background: radial-gradient(circle calc(var(--u) * 2.9) at calc(var(--u) * 3.5) 50%, #fff 97%, transparent) rgba(120, 120, 128, .5);
 }
-#switches button[aria-checked=true]::after {
+#switches > button[aria-checked=true]::after {
   background: radial-gradient(circle calc(var(--u) * 2.9) at calc(100% - var(--u) * 3.5) 50%, #fff 97%, transparent) var(--accent);
 }
+
+/* HUD 스타일(v23): 게임 수평계 바로 아래 줄에서 다섯 가지 가운데 하나를 고른다. 이름은 왼쪽에, 고른 것은 노란색으로 보인다.
+   수평이나 게임 수평계가 꺼져 있으면 쓸 수 없어 흐려진다(.off) */
+#hudStyle {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 1);
+  height: calc(var(--u) * 10.5);
+  border-top: 1px solid rgba(255, 255, 255, .12);
+}
+#hudStyle p { flex: none; display: flex; flex-direction: column; margin-right: auto; font-size: calc(var(--u) * 3.9); line-height: 1.25; white-space: nowrap; }
+#hudStyle small { font-size: calc(var(--u) * 2.8); color: #c7c7cc; }
+#hudStyle.off p { opacity: .35; }
+#hudStyle button {
+  flex: 1 1 0;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  max-width: calc(var(--u) * 10);
+  height: calc(var(--u) * 8.6);
+  border-radius: calc(var(--u) * 2.6);
+  background: rgba(0, 0, 0, .42);
+}
+#hudStyle button:active { background: rgba(0, 0, 0, .7); }
+#hudStyle button[aria-checked=true] { color: var(--accent); box-shadow: inset 0 0 0 calc(var(--u) * .45) var(--accent); }
+#hudStyle svg { width: calc(var(--u) * 6.4); height: calc(var(--u) * 6.4); }
 
 /* 셔터 위치 이동과 초기화 */
 #shutterTools { display: flex; gap: calc(var(--u) * 3); padding-top: calc(var(--u) * 2.5); border-top: 1px solid rgba(255, 255, 255, .12); }
