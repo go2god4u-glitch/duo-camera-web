@@ -354,10 +354,11 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 
 /* 칩을 누른 채 밀면 나오는 줌 눈금. 칩이 왼쪽에 몰려 있어도 줌 자리의 가운데에 지금 배율이 보인다 */
 #zoom.dialing button { visibility: hidden; }
-#zoom.dialing::before, #zoom.dialing::after { position: absolute; left: 0; right: 0; pointer-events: none; }
+/* --dl --dr: 셔터가 줌 칩 사이에 놓였을 때 눈금이 셔터를 피해 넓은 쪽에 놓이도록 비우는 너비(placeShutter) */
+#zoom.dialing::before, #zoom.dialing::after { position: absolute; left: var(--dl, 0px); right: var(--dr, 0px); pointer-events: none; }
 #zoom.dialing::before {
   content: "";
-  width: min(100%, calc(var(--c) * 50));
+  width: min(100% - var(--dl, 0px) - var(--dr, 0px), calc(var(--c) * 50));
   height: calc(var(--c) * 3);
   bottom: calc(50% - var(--c) * 5.25);
   margin: 0 auto;
@@ -413,10 +414,10 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   align-items: center;
   height: calc(var(--c) * 9.5);
 }
-/* + 버튼은 셔터 바로 위에서 가운데를 맞춘다 */
+/* + 버튼은 셔터 바로 위에서 가운데를 맞춘다. --sx 는 셔터 가운데의 x(app.js 의 placeShutter 가 갱신) */
 #btnMore {
   position: absolute;
-  right: calc(var(--c) * 9);
+  left: calc(var(--sx, 71.6%) - var(--c) * 4.75);
   width: calc(var(--c) * 9.5);
   height: calc(var(--c) * 9.5);
   border-radius: 50%;
@@ -437,8 +438,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   text-align: center;
 }
 #tune, #banner {
-  left: calc(var(--c) * 4);
-  right: calc(var(--c) * 20);
+  left: var(--tl, calc(var(--c) * 4));
+  right: var(--tr, calc(var(--c) * 40));
   gap: calc(var(--c) * 2.5);
   background: #000;
   font-size: calc(var(--c) * 3);
@@ -483,14 +484,18 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 }
 #toast.show { opacity: 1; }
 
-/* 셔터 줄: 왼쪽부터 썸네일, 줌 칩, 전환, 셔터. 오른손 엄지로 누르기 쉽게 셔터가 맨 오른쪽이다.
-   너비를 바꾸면 app.js 의 ROW 도 맞춘다 */
+/* 셔터 줄: 기본은 왼쪽부터 썸네일, 줌 칩, 셔터, 전환(v20). 셔터는 가운데보다 조금 오른쪽, 전환이 맨 오른쪽이다.
+   셔터는 길게 눌러 옮길 수 있고, 자리(--so 순서, --sml --smr 여백)는 app.js 의 placeShutter 가 정한다.
+   너비를 바꾸면 app.js 의 ROW 와 placeShutter 도 맞춘다 */
 #controls {
   display: flex;
   justify-content: space-between;
   align-items: center;
   padding: calc(var(--c) * 3) calc(var(--c) * 5) 0;
 }
+#btnThumb { order: 0; }
+#zoom { order: 2; }
+#btnFlip { order: 4; }
 #btnThumb, #btnFlip {
   position: relative;
   width: calc(var(--c) * 13);
@@ -523,8 +528,11 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 #btnShutter {
   width: calc(var(--c) * 17.5);
   height: calc(var(--c) * 17.5);
-  margin-left: calc(var(--c) * 3);
+  flex: none;
+  order: var(--so, 3);
+  margin: 0 var(--smr, calc(var(--c) * 3)) 0 var(--sml, calc(var(--c) * 3));
   padding: calc(var(--c) * .7);
+  touch-action: none;
   border: calc(var(--c) * .9) solid #fff;
   border-radius: 50%;
   display: grid;
@@ -544,6 +552,22 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   transition: transform .1s;
 }
 #btnShutter:active span { transform: scale(.9); }
+/* 셔터 위치 이동 모드: 셔터가 커지고 노란 테두리가 맥동한다. 다른 버튼은 흐려지고 눌리지 않는다 */
+.moving #btnShutter {
+  border-color: var(--accent);
+  transform: scale(1.1);
+  box-shadow: 0 0 0 calc(var(--c) * .8) rgba(255, 204, 0, .35);
+  animation: moving 1s ease-in-out infinite alternate;
+  cursor: grab;
+}
+.moving #btnShutter span { background: var(--accent); transform: none; }
+.moving #btnThumb, .moving #zoom, .moving #btnFlip, .moving #btnMore { opacity: .35; pointer-events: none; }
+/* 셔터를 줌 칩 사이에 놓았을 때: 줌 칩 띠는 그대로 한 줄이고, 셔터 자리(--zh)만큼 칩 사이를 벌려 그 위에 셔터를 놓는다 */
+[data-split]:not(.side) #btnShutter { position: absolute; z-index: 1; left: calc(var(--sx) - var(--c) * 8.75); bottom: calc(var(--c) * 1.5); margin: 0; }
+[data-split="1"]:not(.side) #zoom button:nth-child(2),
+[data-split="2"]:not(.side) #zoom button:nth-child(3),
+[data-split="3"]:not(.side) #zoom button:nth-child(4) { margin-left: var(--zh, 0px); }
+@keyframes moving { to { box-shadow: 0 0 0 calc(var(--c) * 1.6) rgba(255, 204, 0, .15); } }
 
 /* 전면 카메라의 플래시: 찍는 동안 화면을 하얗게 밝힌다 */
 #screenLight { position: fixed; inset: 0; z-index: 3; background: #fff; }
@@ -621,25 +645,39 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   background: radial-gradient(circle calc(var(--u) * 2.9) at calc(100% - var(--u) * 3.5) 50%, #fff 97%, transparent) var(--accent);
 }
 
+/* 셔터 위치 이동과 초기화 */
+#shutterTools { display: flex; gap: calc(var(--u) * 3); padding-top: calc(var(--u) * 2.5); border-top: 1px solid rgba(255, 255, 255, .12); }
+#shutterTools button {
+  flex: 1;
+  min-width: 0;
+  height: calc(var(--u) * 9.5);
+  border-radius: calc(var(--u) * 4.75);
+  background: var(--glass);
+  font-size: calc(var(--u) * 3.6);
+  white-space: nowrap;
+}
+
 /* 세로가 모자란 화면: 미리보기 너비를 지키려고 + 버튼까지 셔터 줄 한 줄로 합친다(layout() 이 정함).
-   왼쪽부터 썸네일, 줌 칩, + 버튼, 전환, 셔터. 높이나 너비를 바꾸면 app.js 의 COMPACT, ROW 도 맞춘다 */
+   기본은 왼쪽부터 썸네일, 줌 칩, + 버튼, 셔터, 전환. + 버튼은 셔터 바로 왼쪽에 붙어 함께 움직인다.
+   열 순서(--cols, --zc)는 placeShutter 가 정한다. 높이나 너비를 바꾸면 app.js 의 COMPACT, ROW, placeShutter 도 맞춘다 */
 .compact #bottom {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  grid-template-columns: var(--cols, auto minmax(0, 1fr) auto auto auto);
   align-items: center;
   column-gap: calc(var(--c) * 1);
   padding: calc(var(--c) * .5) calc(var(--c) * 4) calc(var(--c) * 1);
 }
 .compact #controls, .compact #strip { display: contents; }
-.compact #btnThumb { grid-area: 1 / 1; }
-.compact #zoom { grid-area: 1 / 2; margin: 0; }
+.compact #zoom { margin: 0; }
 .compact #zoom button { width: calc(var(--c) * 10); }
-.compact #btnMore { grid-area: 1 / 3; position: static; }
-.compact #btnFlip { grid-area: 1 / 4; }
-.compact #btnShutter { grid-area: 1 / 5; margin: 0; }
-.compact #toast { grid-area: 1 / 2 / 2 / 3; padding: 0 calc(var(--c) * 1); font-size: calc(var(--c) * 2.9); }
+.compact #btnMore { order: var(--so, 3); position: static; margin-left: var(--mml, 0px); }
+.compact #btnShutter { margin: 0 var(--smr, 0px) 0 0; }
+[data-split].compact #btnMore { position: absolute; z-index: 1; left: calc(var(--sx) - var(--c) * 19.25); bottom: calc(var(--c) * 5); margin: 0; }
+[data-split].compact #btnShutter { bottom: calc(var(--c) * 1); margin: 0; }
+.compact #toast, .compact #tune, .compact #banner { margin-left: var(--dl, 0px); margin-right: var(--dr, 0px); }
+.compact #toast { grid-area: 1 / var(--zc, 2); padding: 0 calc(var(--c) * 1); font-size: calc(var(--c) * 2.9); }
 /* 노출 막대와 배너가 나와 있는 동안 줌 칩은 자리를 비켜 준다 */
-.compact #tune, .compact #banner { grid-area: 1 / 2 / 2 / 3; inset: 0; flex-wrap: wrap; align-content: center; gap: calc(var(--c) * 1); font-size: calc(var(--c) * 2.6); }
+.compact #tune, .compact #banner { grid-area: 1 / var(--zc, 2); inset: 0; flex-wrap: wrap; align-content: center; gap: calc(var(--c) * 1); font-size: calc(var(--c) * 2.6); }
 .compact #ev, .compact #bannerText { flex: 1 0 100%; }
 .compact.tuning #zoom, .compact.bannered #zoom { visibility: hidden; }
 
@@ -664,7 +702,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 /* 위에서부터 전환, 셔터, 썸네일 */
 .side #controls { flex: 1; flex-direction: column-reverse; padding: calc(var(--c) * 3) 0; }
 .side #btnFlip { order: 1; }
-.side #btnShutter { margin: 0; }
+.side #btnShutter { order: 0; margin: 0; }
+.side #zoom { order: 0; }
 /* 줌 칩은 미리보기 아래 가운데에 놓인다. 눈금은 칩보다 넓게 편다 */
 .side #zoom { flex: none; justify-content: center; gap: calc(var(--c) * 1); height: calc(var(--c) * 10.5); margin: 0; }
 .side #zoom.dialing::before { left: calc(50% - var(--c) * 25); right: auto; width: calc(var(--c) * 50); }
@@ -710,7 +749,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 #viewerAll:not(:has(> :not([hidden]))) { display: none; }
 #viewerAll p { padding-bottom: calc(var(--u) * 1.5); text-align: center; font-size: calc(var(--u) * 3.4); line-height: 1.4; color: #c7c7cc; word-break: keep-all; }
 #viewerAll #vFull { color: var(--red); }
-#viewerMedia { position: relative; flex: 1 1 0; min-height: 0; touch-action: none; }
+#viewerMedia { position: relative; flex: 1 1 0; min-height: 0; touch-action: none; overflow-x: clip; } /* 옆 사진이 화면 밖에서 기다린다. 위로는 날아가야 하므로 자르지 않는다 */
 #viewerMedia > * {
   position: absolute;
   inset: 0;
@@ -720,6 +759,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   -webkit-touch-callout: default;
 }
 #viewerMedia > .gone { z-index: 1; pointer-events: none; } /* 휴지통으로 날아가는 사진 */
+#viewerMedia > .peek { pointer-events: none; -webkit-touch-callout: none; } /* 옆으로 쓰는 동안 보이는 옆 사진 */
 #viewer.empty #viewerMedia, #viewer.empty #viewerBottom, #viewer.empty #vDelete { display: none; }
 #vEmpty, #tEmpty { flex: 1; display: grid; place-items: center; color: #c7c7cc; }
 /* 높이를 차지하지 않고 사진 아래쪽에 겹쳐, 나오고 들어갈 때 사진이 움직이지 않는다 */

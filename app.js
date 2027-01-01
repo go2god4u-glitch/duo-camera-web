@@ -27,6 +27,8 @@ const LOW = 200 * 1024 * 1024;
 const TRASH_KEEP = 24 * 60 * 60 * 1000; // 휴지통에 두는 시간(ms)
 const TRASH_CHECK = 10 * 60 * 1000; // 시간이 지난 것이 있는지 확인하는 간격(ms)
 const UNDO = 6000; // 되돌리기를 보여 주는 시간(ms)
+const PAGE_GAP = 16; // 보기 화면에서 옆 사진과의 틈(px)
+const EDGE_GUARD = 24; // Safari 의 가장자리 뒤로 가기를 막는 너비(px)
 const BURST_MAX = 30; // 한 번에 공유할 수 있는 만큼만 연속으로 찍는다
 const BURST_GAP = 100; // ms
 const EV_MAX = 2;
@@ -36,6 +38,10 @@ const DARK_REST = 30_000; // 어두움 안내를 다시 띄우기까지의 시�
 const STOCK_CAMERA = `shortcuts://run-shortcut?name=${encodeURIComponent('기본카메라')}`;
 const CONTROLS = 31.5; // 미리보기 아래 하단 바(+ 버튼 줄과 셔터 줄)의 전체 높이. styles.css 의 --c 단위
 const COMPACT = 19; // 모든 컨트롤을 한 줄로 합쳤을 때의 높이
+const MOVE_HOLD = 1000; // 셔터를 이만큼(ms) 움직이지 않고 누르고 있으면 위치 이동 모드
+const MOVE_SLOP = 10; // 그 사이 이만큼(px) 넘게 움직이면 길게 누르기로 치지 않는다
+// 셔터의 기본 자리(v20): 가운데가 셔터 줄 너비의 x 배 지점(577px 화면에서 약 413), 앞에 오는 버튼 수 k(썸네일, 줌 칩). 전환은 맨 오른쪽
+const SHUTTER_HOME = { x: 0.716, k: 2 };
 const ROW = 96; // 셔터 줄(썸네일, 줌 칩 셋, 전환, 셔터. 한 줄로 합치면 + 버튼까지)에 필요한 너비
 
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent)
@@ -47,6 +53,8 @@ const SETTINGS_KEY = 'duo-camera-settings';
 const settings = {
   ratio: '4:3', grid: true, level: true, faces: true, qr: true, mirrorSave: true, outside: true, autoSave: false,
   sound: true, darkHint: true, gameLevel: true,
+  holdBurst: false, // 셔터를 길게 누르면 연사. 끄면(기본) 길게 눌러 셔터 위치를 옮긴다
+  shutterX: null, shutterK: null, shutterJ: null, // 옮긴 셔터 자리. null 이면 SHUTTER_HOME. J 는 줌 칩 사이에 놓았을 때 셔터 왼쪽의 칩 수
 };
 try {
   Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY)));
@@ -196,6 +204,8 @@ function layout() {
     else $('btnThumb').after($('zoom'));
   }
 
+  if (!side) placeShutter(c, innerW, compact);
+
   const mid = $('middle');
   // 가로 화면에서 줌 칩 띠의 두께. 세로로 세워도 같다. 세로 화면에서는 하단 바 안에 있어 자리를 차지하지 않는다
   const chips = side ? Math.min($('zoom').offsetWidth, $('zoom').offsetHeight) : 0;
@@ -213,6 +223,91 @@ function layout() {
   const drop = settings.outside && !side ? Math.max(0, (Math.min(mid.clientHeight - chips, full) - box.h) / 2) : 0;
   preview.style.marginTop = `${drop}px`;
   placeVideo();
+}
+
+// 세로 화면의 셔터 줄에서 셔터의 가로 자리를 정한다. 썸네일, 줌 칩, 전환은 제 순서를 지키며 셔터 양쪽으로 비켜선다.
+// 줌 칩 사이에도 놓을 수 있다(k 1.5, 왼쪽에 칩 j 개). 이때 줌 칩 띠는 그대로 한 줄이고 셔터 자리만큼 칩 사이를 벌린다.
+// 셔터가 닿기 전에는 다른 버튼이 움직이지 않도록 앞에 오는 버튼 수 k 는 되도록 그대로 둔다. 숫자는 styles.css 의 셔터 줄과 맞춘다(단위 --c)
+let shutterNow = { ...SHUTTER_HOME }; // 지금 화면에 놓인 자리
+let moving = null; // 셔터 위치 이동 모드 { id: 끌고 있는 손가락, grab: 손가락과 셔터 가운데의 차이, at: 옮기는 중인 자리, from: 들어올 때의 자리 }
+function placeShutter(c, innerW, compact) {
+  const want = moving?.at || (settings.shutterX == null ? SHUTTER_HOME : { x: settings.shutterX, k: settings.shutterK, j: settings.shutterJ });
+  const chips = Math.max(1, $('zoom').querySelectorAll('button').length);
+  const S = 17.5;
+  // 한 줄 배치에서는 + 버튼이 셔터 바로 왼쪽에 붙어 함께 움직인다
+  // chip 은 줌 칩 하나의 너비, zoom 은 줄 끝에서 첫 줌 칩까지의 거리
+  const m = compact ? { pad: 4, w: [13, chips * 10, 13], gap: 1, pre: 10.5, chip: 10, zoom: 18 } : { pad: 5, w: [13, chips * 11 + 3, 13], gap: 3, pre: 0, chip: 11, zoom: 19.5 };
+  const sum = (a) => a.reduce((t, v) => t + v, 0);
+  // 셔터를 놓을 수 있는 순서. 왼쪽부터 맨 앞, 썸네일 뒤, 줌 칩 사이, 줌 칩 뒤, 맨 뒤
+  const spots = [{ k: 0 }, { k: 1 }, ...Array.from({ length: chips - 1 }, (_, i) => ({ k: 1.5, j: i + 1 })), { k: 2 }, { k: 3 }];
+  const span = ({ k, j }) => {
+    const left = j ? m.zoom + j * m.chip + m.gap + m.pre : m.pad + sum(m.w.slice(0, k)) + (compact ? k : Math.min(k, 1)) * m.gap + m.pre;
+    const right = j ? m.zoom + (chips - j) * m.chip + m.gap : m.pad + sum(m.w.slice(k)) + (compact ? 3 - k : Math.min(3 - k, 1)) * m.gap;
+    const lo = (left + S / 2) * c;
+    const hi = innerW - (right + S / 2) * c;
+    return lo > hi ? { left, right, lo: (lo + hi) / 2, hi: (lo + hi) / 2 } : { left, right, lo, hi };
+  };
+  const x = clamp(Number(want.x) || 0, 0, 1) * innerW;
+  let home = spots.findIndex((s) => s.k === want.k && (s.j || 0) === (want.j || 0));
+  if (home < 0) home = spots.length - 2; // 줌 칩 뒤(SHUTTER_HOME)
+  const off = (s) => Math.abs(x - clamp(x, span(s).lo, span(s).hi));
+  // 기본 자리는 화면이 좁아도 순서(썸네일, 줌 칩, 셔터, 전환)를 지킨다. 옮긴 자리는 가장 가까이 놓을 수 있는 순서를 고른다
+  const spot = want === SHUTTER_HOME ? spots[home]
+    : spots[spots.map((_, i) => i).sort((a, b) => off(spots[a]) - off(spots[b]) || Math.abs(a - home) - Math.abs(b - home))[0]];
+  const { k, j = 0 } = spot;
+  const at = span(spot);
+  const sx = clamp(x, at.lo, at.hi);
+  shutterNow = { x: sx / innerW, k, j };
+  if (moving) Object.assign(moving.at, { k, j });
+  const px = (v) => `${Math.max(0, v)}px`;
+  const set = (name, v) => root.style.setProperty(name, v);
+  set('--sx', `${sx}px`);
+  if (j) root.dataset.split = j;
+  else delete root.dataset.split;
+  if (j) {
+    // 줌 칩 사이: 셔터(한 줄 배치에서는 + 버튼도)는 줄에서 빠져 칩 사이의 빈자리 위에 놓인다(styles.css 의 [data-split])
+    const holeL = j * m.chip * c;
+    const holeR = sx + (S / 2 + m.gap) * c - m.zoom * c;
+    const zoomW = innerW - 2 * m.zoom * c;
+    set('--zh', px(holeR - holeL));
+    // 줌 눈금, 한 줄 배치의 안내와 노출 막대는 셔터를 피해 넓은 쪽에 놓는다
+    const wideLeft = holeL >= zoomW - holeR;
+    set('--dl', px(wideLeft ? 0 : holeR));
+    set('--dr', px(wideLeft ? zoomW - holeL : 0));
+    set('--so', 5);
+    if (compact) {
+      set('--zc', 2);
+      set('--cols', 'auto minmax(0, 1fr) auto');
+    } else {
+      const more = 4.75 * c + 1.5 * c;
+      set('--tl', px(sx > innerW / 2 ? 4 * c : sx + more));
+      set('--tr', px(sx > innerW / 2 ? innerW - sx + more : 4 * c));
+    }
+    return;
+  }
+  set('--dl', '0px');
+  set('--dr', '0px');
+  // 줌 칩이 남는 자리를 모두 쓰므로, 줌 칩 반대쪽의 여백으로 셔터 자리를 맞춘다
+  const zoomLeft = k >= 2;
+  const before = sx - (S / 2 + at.left) * c;
+  const after = innerW - sx - (S / 2 + at.right) * c;
+  set('--so', 2 * k - 1);
+  if (compact) {
+    set('--mml', px(zoomLeft ? 0 : before));
+    set('--smr', px(zoomLeft ? after : 0));
+    set('--sml', '0px');
+    const zc = zoomLeft ? 2 : 4;
+    set('--zc', zc);
+    set('--cols', [1, 2, 3, 4, 5].map((i) => (i === zc ? 'minmax(0, 1fr)' : 'auto')).join(' '));
+  } else {
+    const g = m.gap * c;
+    set('--sml', px((k ? g : 0) + (zoomLeft ? 0 : before)));
+    set('--smr', px(zoomLeft ? (k < 3 ? g : 0) + after : g));
+    // 노출 막대와 배너는 + 버튼을 피해 넓은 쪽에 놓는다
+    const more = 4.75 * c + 1.5 * c;
+    set('--tl', px(sx > innerW / 2 ? 4 * c : sx + more));
+    set('--tr', px(sx > innerW / 2 ? innerW - sx + more : 4 * c));
+  }
 }
 
 // 저장과 똑같은 크롭이 촬영 프레임(#preview)에 꼭 맞도록 스트림 전체를 놓는다. 프레임 밖은 남는 영역이다
@@ -271,6 +366,8 @@ function render() {
   setSwitch('btnMirror', settings.mirrorSave);
   setSwitch('btnOutside', settings.outside);
   setSwitch('btnDark', settings.darkHint);
+  setSwitch('btnHold', settings.holdBurst);
+  $('btnShutterReset').disabled = settings.shutterX == null;
   $('btnDark').hidden = !isIOS;
   $('btnRatio').querySelector('b').textContent = settings.ratio;
   // 시트를 닫아도 켜 둔 것이 있는지는 알 수 있게 한다
@@ -1500,17 +1597,22 @@ async function showMedia(s) {
   $('viewerMedia').append(el);
 }
 
-const mediaShown = () => $('viewerMedia').querySelector(':scope > :not(.gone)'); // .gone 은 날아가는 중인 사진
+// .gone 은 날아가거나 밀려 나가는 중인 사진, .peek 은 옆으로 쓰는 동안 보이는 옆 사진
+const mediaShown = () => $('viewerMedia').querySelector(':scope > :not(.gone):not(.peek)');
 
-function clearMedia() {
-  const el = mediaShown();
+function dropMedia(el, url) {
   if (el?.tagName === 'VIDEO') {
     el.pause();
     el.removeAttribute('src');
     el.load();
   }
   el?.remove();
-  if (viewUrl) URL.revokeObjectURL(viewUrl);
+  if (url) URL.revokeObjectURL(url);
+}
+
+function clearMedia() {
+  dropPeeks();
+  dropMedia(mediaShown(), viewUrl);
   viewUrl = '';
   viewFile = null;
   viewShown = null;
@@ -1529,6 +1631,115 @@ function closeViewer() {
 function step(d) {
   viewing = shots[clamp(shots.indexOf(viewing) + d, 0, shots.length - 1)];
   renderViewer();
+}
+
+/* 옆으로 쓸어 넘길 때 함께 움직이는 옆 사진 */
+
+let peeks = []; // { s, d: 이전 -1 다음 1, el, url, file }
+const pageWidth = () => $('viewerMedia').clientWidth + PAGE_GAP;
+const slideTiming = () => ({ duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 240, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+
+// 작은 그림을 먼저 보이고 파일을 읽으면 바꾼다. 넘긴 뒤에는 이 그림이 그대로 보는 사진이 된다
+function addPeek(d) {
+  const s = shots[shots.indexOf(viewing) + d];
+  if (!s) return;
+  const el = document.createElement('img');
+  el.className = 'peek';
+  el.alt = '';
+  el.draggable = false;
+  el.src = s.thumb;
+  el.style.transform = `translateX(${d * pageWidth()}px)`;
+  const peek = { s, d, el, url: '', file: null };
+  peeks.push(peek);
+  $('viewerMedia').append(el);
+  if (s.type.startsWith('video/')) return; // 동영상은 넘긴 뒤에 읽는다
+  const shown = () => viewShown === s && el === mediaShown(); // 이미 넘겨서 보고 있는 사진이 되었는지
+  // 읽지 못한 사진은 작은 그림만 보인 채 넘어가지 않게 옆에서 치운다
+  const unpeek = () => {
+    if (!peeks.includes(peek)) return;
+    peeks = peeks.filter((p) => p !== peek);
+    dropMedia(el);
+  };
+  filesOf([s]).then(([file]) => {
+    if (!shown() && !peeks.includes(peek)) return;
+    if (!file) {
+      unpeek();
+      discard([s]); // 보관함에서 사라진 사진
+      return;
+    }
+    peek.file = file;
+    peek.url = URL.createObjectURL(file);
+    el.src = peek.url;
+    if (!shown()) return;
+    viewFile = file;
+    viewUrl = peek.url;
+    $('vSave').disabled = false;
+  }, (err) => {
+    console.warn('사진 읽기 실패', err);
+    if (!shown()) {
+      unpeek();
+      return;
+    }
+    clearMedia(); // 평소처럼 다시 읽는다
+    renderViewer();
+  });
+}
+
+function dropPeeks(list = peeks) {
+  if (list === peeks) peeks = [];
+  for (const p of list) dropMedia(p.el, p.url);
+}
+
+function placePages(el, dx) {
+  el.style.transform = `translateX(${dx}px)`;
+  for (const p of peeks) p.el.style.transform = `translateX(${p.d * pageWidth() + dx}px)`;
+}
+
+// 놓은 자리(dx)에서 옆 사진으로 넘어간다. 번호와 버튼은 바로 바뀌고 그림만 마저 미끄러진다
+function slideTo(peek, dx) {
+  const { s, d, el } = peek;
+  const w = pageWidth();
+  const old = mediaShown();
+  const oldUrl = viewUrl;
+  old.classList.add('gone');
+  if (old.tagName === 'VIDEO') old.pause();
+  old.animate([{ transform: `translateX(${dx}px)` }, { transform: `translateX(${-d * w}px)` }], { ...slideTiming(), fill: 'forwards' })
+    .finished.catch(() => {}).then(() => dropMedia(old, oldUrl));
+  peeks = peeks.filter((p) => p !== peek);
+  dropPeeks();
+  viewing = s;
+  if (s.type.startsWith('video/')) {
+    // 작은 그림이 밀려 들어온 자리에 동영상을 띄운다
+    viewUrl = '';
+    viewFile = null;
+    viewShown = null;
+    el.classList.replace('peek', 'gone');
+    el.animate([{ transform: `translateX(${d * w + dx}px)` }, { transform: 'none' }], { ...slideTiming(), fill: 'forwards' })
+      .finished.catch(() => {}).then(() => el.remove());
+    renderViewer();
+    return;
+  }
+  el.classList.remove('peek');
+  el.alt = '촬영한 사진';
+  el.style.transform = '';
+  el.animate([{ transform: `translateX(${d * w + dx}px)` }, { transform: 'none' }], slideTiming());
+  viewShown = s;
+  viewFile = peek.file;
+  viewUrl = peek.url;
+  $('vSave').disabled = !peek.file;
+  renderViewer();
+}
+
+// 넘기지 않고 제자리로 돌아간다
+function slideBack(el, dx) {
+  const w = pageWidth();
+  const list = peeks;
+  peeks = [];
+  el.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], slideTiming());
+  Promise.all(list.map((p) => {
+    p.el.style.transform = `translateX(${p.d * w}px)`;
+    return p.el.animate([{ transform: `translateX(${p.d * w + dx}px)` }, { transform: `translateX(${p.d * w}px)` }], slideTiming()).finished.catch(() => {});
+  })).then(() => dropPeeks(list));
 }
 
 $('btnThumb').addEventListener('click', () => {
@@ -1684,8 +1895,9 @@ $('tClear').addEventListener('click', () => {
   discard(items, (ids) => store.expire(ids, Infinity));
 });
 
-// 위로 쓸어 올리기. 옆이나 아래로 움직이기 시작했거나 손가락이 둘이면 쓸어 올리기로 보지 않는다
-let swipe = null; // { id, x, y, el, dy, speed, at, up: 위로 쓰는 중인지 }
+// 사진을 옆으로 쓸면 넘기고 위로 쓸어 올리면 휴지통에 넣는다. 처음 움직인 방향으로 축을 정해 손을 뗄 때까지 지킨다.
+// 아래로 움직이기 시작했거나 손가락이 둘이면 어느 쪽으로도 보지 않는다
+let swipe = null; // { id, x, y, el, axis: '' | 'x' | 'y', move: 축 방향으로 옮긴 거리, speed, at }
 $('viewerMedia').addEventListener('pointerdown', (e) => {
   if (swipe) {
     endSwipe(false);
@@ -1693,60 +1905,154 @@ $('viewerMedia').addEventListener('pointerdown', (e) => {
   }
   const el = mediaShown();
   if (!el || !e.isPrimary || e.button) return;
-  swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, el, dy: 0, speed: 0, at: e.timeStamp, up: false };
+  swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, el, axis: '', move: 0, speed: 0, at: e.timeStamp };
 });
 $('viewerMedia').addEventListener('pointermove', (e) => {
   if (e.pointerId !== swipe?.id) return;
   const dx = e.clientX - swipe.x;
   const dy = e.clientY - swipe.y;
-  if (!swipe.up) {
+  if (!swipe.axis) {
     if (Math.hypot(dx, dy) < 10) return;
-    if (dy > 0 || Math.abs(dx) > Math.abs(dy) * 0.8 || swipe.el !== mediaShown()) {
+    const axis = Math.abs(dx) > Math.abs(dy) ? 'x' : dy < 0 && Math.abs(dx) <= Math.abs(dy) * 0.8 ? 'y' : '';
+    if (!axis || swipe.el !== mediaShown()) {
       swipe = null;
       return;
     }
-    swipe.up = true;
+    swipe.axis = axis;
     $('viewerMedia').setPointerCapture(e.pointerId);
+    if (axis === 'x') {
+      addPeek(-1);
+      addPeek(1);
+    }
+  }
+  let move = dy;
+  if (swipe.axis === 'x') {
+    // 더 넘길 사진이 없는 쪽은 고무줄처럼 조금만 끌린다
+    move = peeks.some((p) => p.d === (dx < 0 ? 1 : -1)) ? dx : dx / 3;
   }
   const ms = e.timeStamp - swipe.at;
-  if (ms > 0) swipe.speed = swipe.speed * 0.4 + (dy - swipe.dy) / ms * 0.6;
+  if (ms > 0) swipe.speed = swipe.speed * 0.4 + (move - swipe.move) / ms * 0.6;
   swipe.at = e.timeStamp;
-  swipe.dy = dy;
-  swipe.el.style.transform = `translateY(${Math.min(0, dy)}px)`;
+  swipe.move = move;
+  if (swipe.axis === 'x') placePages(swipe.el, move);
+  else swipe.el.style.transform = `translateY(${Math.min(0, move)}px)`;
 });
 function endSwipe(done, now = 0) {
-  const { el, dy, speed, at, up } = swipe;
+  const { el, axis, move, speed, at } = swipe;
   swipe = null;
-  if (!up) return;
+  if (!axis) return;
   el.style.transform = '';
-  if (el !== mediaShown()) return; // 쓰는 사이에 다른 사진으로 바뀌었다
-  const fast = speed < -0.5 && dy < -30 && now - at < 100; // 멈췄다 놓은 것은 튕긴 것이 아니다
-  if (done && (fast || dy < -$('viewerMedia').clientHeight * 0.22)) toTrash(dy);
-  else if (dy < 0) el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 200, easing: 'ease-out' });
+  if (el !== mediaShown()) { // 쓰는 사이에 다른 사진으로 바뀌었다
+    dropPeeks();
+    return;
+  }
+  const flick = now - at < 100; // 멈췄다 놓은 것은 튕긴 것이 아니다
+  if (axis === 'x') {
+    const d = move < 0 ? 1 : -1;
+    const peek = peeks.find((p) => p.d === d && p.s === shots[shots.indexOf(viewing) + d]);
+    const fast = flick && speed * -d > 0.5 && Math.abs(move) > 30;
+    if (done && peek && (fast || Math.abs(move) > $('viewerMedia').clientWidth * 0.3)) slideTo(peek, move);
+    else slideBack(el, move);
+    return;
+  }
+  const fast = speed < -0.5 && move < -30 && flick;
+  if (done && (fast || move < -$('viewerMedia').clientHeight * 0.22)) toTrash(move);
+  else if (move < 0) el.animate([{ transform: `translateY(${move}px)` }, { transform: 'none' }], { duration: 200, easing: 'ease-out' });
 }
 window.addEventListener('pointerup', (e) => { if (e.pointerId === swipe?.id) endSwipe(true, e.timeStamp); });
 window.addEventListener('pointercancel', (e) => { if (e.pointerId === swipe?.id) endSwipe(false); });
+// Safari 의 화면 가장자리 뒤로 가기가 사진 넘기기를 가로채지 않게 한다. 가장자리에서만 막아 사진을 길게 누르는 메뉴는 그대로 둔다
+$('viewerMedia').addEventListener('touchstart', (e) => {
+  const x = e.touches[0].clientX;
+  if (e.touches.length === 1 && e.cancelable && e.target.tagName !== 'VIDEO' && (x < EDGE_GUARD || x > innerWidth - EDGE_GUARD)) e.preventDefault();
+}, { passive: false });
 
 /* ---------- 버튼 ---------- */
 
 let holdTimer = 0;
-let held = false; // 길게 눌러 연속으로 찍었으면 이어지는 click 은 무시한다
-$('btnShutter').addEventListener('pointerdown', () => {
+let held = false; // 길게 눌러 연속으로 찍었거나 셔터를 옮겼으면 이어지는 click 은 무시한다
+let press = null; // 셔터를 누른 손가락 { id, x, y }
+const MOVE_HINT = '셔터를 좌우로 끌어 옮기세요. 손을 떼면 저장합니다.';
+
+function startMove() {
+  if (moving) return;
+  if (root.classList.contains('side')) {
+    toast('셔터 위치는 세로 화면에서 옮길 수 있습니다.');
+    return;
+  }
+  moving = { id: null, grab: 0, at: { ...shutterNow }, from: shutterNow };
+  root.classList.add('moving');
+  navigator.vibrate?.(15);
+  toast(MOVE_HINT, 60000);
+}
+function grabShutter(e) {
+  const r = $('btnShutter').getBoundingClientRect();
+  moving.id = e.pointerId;
+  moving.grab = e.clientX - (r.left + r.right) / 2;
+}
+function endMove(save) {
+  if (!moving) return;
+  if (save && (shutterNow.k !== moving.from.k || shutterNow.j !== (moving.from.j || 0) || Math.abs(shutterNow.x - moving.from.x) > 0.001)) { // 옮기지 않았으면 저장할 것이 없다
+    settings.shutterX = shutterNow.x;
+    settings.shutterK = shutterNow.k;
+    settings.shutterJ = shutterNow.j;
+    saveSettings();
+  }
+  moving = null;
+  root.classList.remove('moving');
+  toast(save && settings.shutterX === shutterNow.x ? '셔터 위치를 저장했습니다.' : '셔터 위치 이동을 마쳤습니다.', 1500);
+  render();
+}
+
+$('btnShutter').addEventListener('pointerdown', (e) => {
   held = false;
   wakeAudio();
   clearTimeout(holdTimer);
-  holdTimer = setTimeout(() => {
-    if (busy || countdown || !ready()) return;
+  if (moving) { // + 설정의 "셔터 위치 이동"으로 들어온 경우. 누르자마자 끌 수 있다
     held = true;
-    takeBurst();
-  }, 350);
+    if (moving.id == null) grabShutter(e);
+    return;
+  }
+  press = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  if (settings.holdBurst) {
+    holdTimer = setTimeout(() => {
+      if (busy || countdown || !ready()) return;
+      held = true;
+      takeBurst();
+    }, 350);
+  } else {
+    holdTimer = setTimeout(() => {
+      held = true; // 위치 이동 모드에 들어가면 손을 떼도 찍지 않는다
+      startMove();
+      if (moving) grabShutter(e);
+    }, MOVE_HOLD);
+  }
+});
+$('btnShutter').addEventListener('contextmenu', (e) => e.preventDefault());
+window.addEventListener('pointermove', (e) => {
+  if (moving && e.pointerId === moving.id) {
+    const pad = getComputedStyle($('app'));
+    const left = $('app').getBoundingClientRect().left + parseFloat(pad.paddingLeft);
+    const innerW = $('app').clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
+    moving.at.x = clamp((e.clientX - moving.grab - left) / innerW, 0, 1);
+    layout();
+  } else if (press && e.pointerId === press.id && !settings.holdBurst
+    && Math.hypot(e.clientX - press.x, e.clientY - press.y) > MOVE_SLOP) {
+    clearTimeout(holdTimer); // 움직였으면 위치 이동으로 치지 않는다
+  }
 });
 for (const type of ['pointerup', 'pointercancel']) {
-  window.addEventListener(type, () => {
+  window.addEventListener(type, (e) => {
     clearTimeout(holdTimer);
+    press = null;
     if (burst) burst.going = false;
+    if (moving && e.pointerId === moving.id) endMove(true);
   });
 }
+// 이동 모드에서 셔터가 아닌 곳을 누르면 옮기지 않고 마친다
+window.addEventListener('pointerdown', (e) => {
+  if (moving && moving.id == null && !$('btnShutter').contains(e.target)) endMove(false);
+}, true);
 $('btnShutter').addEventListener('click', () => {
   const skip = held;
   held = false;
@@ -1804,6 +2110,19 @@ toggle('btnDark', () => {
   if (!settings.darkHint) hideBanner('dark');
 });
 toggle('btnAuto', () => { settings.autoSave = !settings.autoSave; });
+toggle('btnHold', () => { settings.holdBurst = !settings.holdBurst; });
+// 연사를 켜 두어 길게 누르기를 쓸 수 없을 때에도 셔터를 옮길 수 있다
+$('btnShutterMove').addEventListener('click', () => {
+  showSheet(false);
+  startMove();
+});
+$('btnShutterReset').addEventListener('click', () => {
+  settings.shutterX = settings.shutterK = settings.shutterJ = null;
+  saveSettings();
+  showSheet(false);
+  render();
+  toast('셔터 위치를 기본 자리로 되돌렸습니다.', 2000);
+});
 toggle('btnFaces', () => { settings.faces = !settings.faces; });
 toggle('btnLevel', () => {
   settings.level = !settings.level;
@@ -1844,7 +2163,8 @@ $('sheet').addEventListener('pointerdown', (e) => {
   dragged = false;
 });
 $('sheet').addEventListener('pointermove', (e) => {
-  if (dragFrom === null || e.clientY - dragFrom < $('sheet').offsetHeight * 0.1) return;
+  // 시트가 길어져도 쓸어내릴 거리는 늘지 않게 한다
+  if (dragFrom === null || e.clientY - dragFrom < Math.min($('sheet').offsetHeight * 0.1, $('sheet').offsetWidth * 0.1)) return;
   dragFrom = null;
   dragged = true;
   showSheet(false);
@@ -1927,6 +2247,7 @@ function onCode(text) {
 // 회전하면 스트림 크기가 뒤늦게 바뀌므로 비디오 쪽 이벤트도 함께 본다
 video.addEventListener('loadedmetadata', layout);
 video.addEventListener('resize', layout);
+window.addEventListener('resize', layout);
 // iOS 는 다른 소리나 영상이 재생되면 미리보기를 멈추기도 한다
 video.addEventListener('pause', () => {
   if (stream && !document.hidden) video.play().catch(() => {});
@@ -1938,6 +2259,7 @@ screen.orientation?.addEventListener?.('change', layout);
 
 document.addEventListener('visibilitychange', () => {
   if (burst) burst.going = false; // 누른 채 앱을 벗어나면 손을 뗀 것을 알 수 없다
+  if (document.hidden) endMove(false);
   if (!document.hidden) {
     // 홈 화면 앱은 며칠씩 떠 있으므로 돌아올 때마다 새 버전을 확인하고, 받아 둔 것이 있으면 적용한다
     if (updated && !busy && !unstored.size && $('viewer').hidden) {
