@@ -7,15 +7,18 @@ const INTERVAL = 100; // 1초에 10번까지
 const SPOTS = [[0.5, 0.5], [0.5, 0], [0, 0.5], [1, 0], [0.5, 1], [0, 0], [1, 0.5], [0, 1], [1, 1]];
 const KEEP = 450; // 이만큼(ms) 안 보이면 상자를 지운다
 const SMALL = 0.17; // 전체 화면에서 이보다 작은 얼굴은 놓치기 쉬워 따로 확대해 본다
+const STICK = 1.25; // 다른 얼굴이 이만큼 더 나아야 타겟을 바꾼다
 const TILE = 0.5; // 작은 얼굴을 찾으려고 확대해 보는 조각의 크기(짧은 변 기준)
 
 // layer: 상자를 담을 요소. view(): 지금 찾을 화면 { aspect, digital, mirrored }, 쉬어야 하면 null
-export function startFaces({ video, layer, view }) {
+// onTarget(): 검출할 때마다 타겟 얼굴의 상자 { x, y, w } 를 알린다. 가운데 좌표는 0~1, w 는 화면 너비 기준. 없으면 null
+export function startFaces({ video, layer, view, onTarget }) {
   const canvas = document.createElement('canvas');
   canvas.width = SIZE * 2;
   canvas.height = SIZE;
   const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: false });
   let tracks = []; // { x, y, w, h, hits, seen, el } 좌표는 크롭의 짧은 변을 1 로 본 값
+  let target = null;
   let turn = 0;
   let spot = 0;
   let shape = '';
@@ -23,7 +26,18 @@ export function startFaces({ video, layer, view }) {
   const clear = () => {
     for (const t of tracks) t.el.remove();
     tracks = [];
+    target = null;
+    onTarget(null);
   };
+
+  // 크고 가운데에 가까운 얼굴이 타겟이다. 비슷한 얼굴 사이를 오가지 않게 한번 고른 얼굴을 우선한다
+  function choose(W, H) {
+    const worth = (t) => t.w * (1 - 0.5 * Math.hypot(t.x + t.w / 2 - W / 2, t.y + t.h / 2 - H / 2) / Math.hypot(W / 2, H / 2))
+      * (t === target ? STICK : 1);
+    target = tracks.filter((t) => t.box).sort((a, b) => worth(b) - worth(a))[0] || null;
+    for (const t of tracks) t.el.classList.toggle('target', t === target);
+    onTarget(target && target.box);
+  }
 
   // 첫 조각은 언제나 전체, 둘째는 따라가던 작은 얼굴 주변과 화면 곳곳을 번갈아 본다
   function regions(W, H) {
@@ -89,12 +103,15 @@ export function startFaces({ video, layer, view }) {
       const s = Math.max(t.w, t.h) * 1.2;
       const x = t.x + t.w / 2 - s / 2;
       const y = t.y + t.h * 0.46 - s / 2;
+      const left = mirrored ? W - x - s : x;
+      t.box = { x: (left + s / 2) / W, y: (y + s / 2) / H, w: s / W };
       Object.assign(t.el.style, {
-        left: `${(mirrored ? W - x - s : x) / W * 100}%`, top: `${y / H * 100}%`,
+        left: `${left / W * 100}%`, top: `${y / H * 100}%`,
         width: `${s / W * 100}%`, height: `${s / H * 100}%`,
       });
       if (!t.el.parentNode) layer.append(t.el);
     }
+    choose(W, H);
   }
 
   let worker = null;

@@ -17,8 +17,10 @@ const withTimeout = (promise, ms) =>
 const JPEG_QUALITY = 0.95;
 const MAX_ZOOM = 10;
 const DIGITAL_MAX = 5;
-const KEEP_SHARED = 20; // 이미 저장(공유)한 항목은 최근 것만 남긴다
-const SHARE_BATCH = 30;
+const SHARE_BATCH = 100; // 공유 창 한 번에 보낼 사진 수와 크기. 아이폰이 거절하거나 실패하면 절반씩 줄인다
+const SHARE_BYTES = 150 * 1024 * 1024;
+const FULL = 0.85; // 저장 공간을 이만큼 쓰거나 LOW 보다 적게 남으면 알린다
+const LOW = 200 * 1024 * 1024;
 const BURST_MAX = 30; // 한 번에 공유할 수 있는 만큼만 연속으로 찍는다
 const BURST_GAP = 100; // ms
 const EV_MAX = 2;
@@ -1094,7 +1096,9 @@ async function takeBurst() {
 /* ---------- 촬영 목록과 저장 ---------- */
 
 let shots = []; // 오래된 것부터
-let onlyInMemory = false; // 보관에 실패해 새로고침하면 사라지는 항목이 있다
+const fresh = new Set(); // 막 찍어서 곧 자동 저장 창에 넘길 것
+const unstored = new Set(); // 아직 보관되지 않아 새로고침하면 사라지는 것
+const unkept = new Set(); // 그 가운데 보관에 실패한 것. 공간이 생기면 다시 해 본다
 
 // 저장 창은 셔터를 누른 뒤 몇 초 안에만 열 수 있으므로 보관이 끝나기를 기다리지 않고 돌려준다
 function addShot(blob, thumb, date) {
@@ -1104,33 +1108,64 @@ function addShot(blob, thumb, date) {
     name: `IMG_${stamp(date)}_${String(date.getMilliseconds()).padStart(3, '0')}.jpg`,
     type: blob.type,
     time: date.getTime(),
-    blob,
+    size: blob.size,
+    blob, // 보관이 끝나면 비우고, 필요할 때 보관함에서 꺼낸다
     thumb,
-    shared: false,
+    downloaded: false, // 내려받기는 끝났는지 알 수 없어 지우지 않고 표시만 한다
   };
   shots.push(item);
+  fresh.add(item);
+  unstored.add(item);
   renderThumb();
-  store.put(item).catch((err) => {
-    console.warn('보관 실패', err);
-    onlyInMemory = true;
-    toast('임시 보관 공간이 부족합니다. 앱을 닫기 전에 지금 저장하세요.', 6000);
-  });
+  keep(item);
   return item;
 }
+
+async function keep(item) {
+  try {
+    await store.put(item);
+    unstored.delete(item);
+    unkept.delete(item);
+    lighten(item);
+  } catch (err) {
+    console.warn('보관 실패', err);
+    if (shots.includes(item)) unkept.add(item);
+    toast('임시 보관 공간이 부족합니다. 앱을 닫기 전에 지금 저장하세요.', 6000);
+  }
+  checkStorage();
+}
+
+// 수백 장이 메모리에 쌓이지 않게 보관이 끝난 사진은 놓아준다
+function lighten(item) {
+  if (!fresh.has(item) && !unstored.has(item)) item.blob = null;
+}
+
+let full = false;
+async function checkStorage() {
+  const { usage = 0, quota = 0 } = await navigator.storage?.estimate?.().catch(() => null) || {};
+  const was = full;
+  full = unkept.size > 0 || (quota > 0 && (usage / quota > FULL || quota - usage < LOW));
+  $('badge').classList.toggle('full', full);
+  $('vFull').hidden = !full;
+  if (full && !was && !unkept.size) toast('저장 공간이 거의 찼습니다. 왼쪽 아래 사진을 눌러 전체 저장하세요.', 6000);
+}
+
+const unsaved = () => shots.filter((s) => !s.downloaded);
 
 function renderThumb() {
   const last = shots.at(-1);
   const img = $('btnThumb').querySelector('img');
   if (last) img.src = last.thumb;
+  else img.removeAttribute('src');
   img.hidden = !last;
-  const n = shots.filter((s) => !s.shared).length;
-  $('badge').textContent = n > 99 ? '99+' : n;
+  const n = unsaved().length;
+  $('badge').textContent = n > 999 ? '999+' : n;
   $('badge').hidden = !n;
   $('btnThumb').disabled = !last;
   $('btnThumb').setAttribute('aria-label', n ? `최근 촬영 보기, 저장 안 한 항목 ${n}개` : '최근 촬영 보기');
 }
 
-const toFile = (s) => new File([s.blob], s.name, { type: s.type, lastModified: s.time });
+const toFile = (s, blob = s.blob) => new File([blob], s.name, { type: s.type, lastModified: s.time });
 
 function canShare(files) {
   try {
@@ -1140,56 +1175,82 @@ function canShare(files) {
   }
 }
 
+// 공유할 파일을 만든다. 보관함에서 사라진 사진의 자리는 undefined
+async function filesOf(items) {
+  const away = items.filter((s) => !s.blob);
+  const files = new Map(items.filter((s) => s.blob).map((s) => [s, toFile(s)]));
+  const found = away.length ? await store.blobs(away.map((s) => s.id)) : [];
+  away.forEach((s, i) => { if (found[i]) files.set(s, toFile(s, found[i])); });
+  return items.map((s) => files.get(s));
+}
+
+// 한 번에 공유할 수 있는 앞쪽 파일의 수. 한 장도 안 되면 0
+function shareable(files) {
+  let n = files.length;
+  while (n > 1 && !canShare(files.slice(0, n))) n = Math.ceil(n / 2);
+  return n && canShare(files.slice(0, n)) ? n : 0;
+}
+
 // 찍자마자 저장 창을 연다. 셔터를 누른 동작이 아직 유효한 동안이라 따로 누르지 않아도 된다
 let warned = false;
 async function autoSave(items) {
-  if (!settings.autoSave) return;
+  items = items.filter((s) => s.blob);
+  const files = settings.autoSave ? items.map((s) => toFile(s)) : [];
+  for (const s of items) {
+    fresh.delete(s);
+    lighten(s);
+  }
+  if (!files.length) return;
   await level.settled(); // 셔터가 첫 탭이면 방향 센서를 묻는 창이 먼저 떠 있다
   if (document.hidden) return;
-  if (canShare([toFile(items[0])])) await share(items, true);
-  else if (!warned) {
+  const n = shareable(files);
+  if (n) {
+    if (await share(files.slice(0, n), '왼쪽 아래 사진을 눌러 저장하세요') === 'saved') discard(items.slice(0, n));
+  } else if (!warned) {
     warned = true;
     toast('이 브라우저는 저장 창을 열 수 없습니다. 왼쪽 아래 사진을 눌러 저장하세요.');
   }
 }
 
-// 주의: navigator.share 는 누른 순간에 바로 불러야 하므로 그 앞에 await 를 두지 않는다
-async function share(items, auto = false) {
-  let batch = items.slice(0, SHARE_BATCH);
-  let files = batch.map(toFile);
-  while (files.length > 1 && !canShare(files)) {
-    batch = batch.slice(0, Math.ceil(batch.length / 2));
-    files = files.slice(0, batch.length);
-  }
-  if (canShare(files)) {
-    try {
-      await navigator.share({ files });
-    } catch (err) {
-      if (err.name === 'AbortError') return;
-      console.warn('share', err);
-      toast(auto ? '왼쪽 아래 사진을 눌러 저장하세요' : `공유 창을 열지 못했습니다: ${err.message}`);
-      return;
-    } finally {
-      reviveCamera();
+// 주의: navigator.share 는 누른 순간에 바로 불러야 하므로 파일을 미리 만들어 넘기고, 그 앞에 await 를 두지 않는다.
+// 저장을 마치면 saved, 취소하면 kept, 실패하면 failed
+async function share(files, message) {
+  try {
+    await navigator.share({ files });
+    return 'saved';
+  } catch (err) {
+    if (err.name === 'AbortError') return 'kept';
+    console.warn('share', err);
+    if (err.name === 'InvalidStateError') {
+      toast('공유 창이 이미 열려 있습니다');
+      return 'kept';
     }
-  } else {
-    // 여러 파일을 한꺼번에 내려받으면 막히므로 하나씩 처리한다
-    batch = batch.slice(0, 1);
-    const url = URL.createObjectURL(files[0]);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = files[0].name;
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    if (isIOS) {
-      // 내려받기로는 사진 앱에 들어가지 않으므로 저장한 것으로 치지 않는다
-      toast('공유 창을 쓸 수 없습니다. 사진을 길게 눌러 사진 앱에 저장하세요.', 6000);
-      return;
-    }
+    toast(message || `공유 창을 열지 못했습니다: ${err.message}`, 6000);
+    return 'failed';
+  } finally {
+    reviveCamera();
   }
-  await markShared(batch);
+}
+
+// 공유 창이 없는 브라우저. 여러 파일을 한꺼번에 내려받으면 막히므로 하나씩 처리한다
+function download(item, file) {
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = file.name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  if (isIOS) {
+    // 내려받기로는 사진 앱에 들어가지 않으므로 저장한 것으로 치지 않는다
+    toast('공유 창을 쓸 수 없습니다. 사진을 길게 눌러 사진 앱에 저장하세요.', 6000);
+    return;
+  }
+  item.downloaded = true;
+  renderThumb();
+  if (!$('viewer').hidden) renderViewer();
+  store.update(item.id, { downloaded: true }).catch((err) => console.warn('보관 상태 갱신 실패', err));
 }
 
 // iOS 는 공유 창이 떠 있는 동안 카메라를 멈추기도 한다. 닫은 뒤에도 멈춰 있으면 다시 연다
@@ -1198,23 +1259,130 @@ async function reviveCamera() {
   if (stream && track.muted && !document.hidden && !busy) restart();
 }
 
-async function markShared(batch) {
-  for (const s of batch) s.shared = true;
-  const old = shots.filter((s) => s.shared).slice(0, -KEEP_SHARED);
-  shots = shots.filter((s) => !old.includes(s));
+// 목록과 보관함에서 지운다. 보고 있던 사진이 지워지면 그 자리에 온 사진을, 남은 것이 없으면 보기 화면을 닫는다
+function discard(batch) {
+  const gone = new Set(batch);
+  const before = shots.slice(0, Math.max(0, shots.indexOf(viewing))).filter((s) => !gone.has(s)).length;
+  shots = shots.filter((s) => !gone.has(s));
+  if (gone.has(viewing)) viewing = shots[Math.min(before, shots.length - 1)];
+  for (const s of batch) {
+    unstored.delete(s);
+    unkept.delete(s);
+  }
   renderThumb();
   if (!$('viewer').hidden) renderViewer();
-  await Promise.all([
-    ...batch.filter((s) => !old.includes(s)).map((s) => store.put(s)),
-    ...old.map((s) => store.remove(s.id)),
-  ]).catch((err) => console.warn('보관 상태 갱신 실패', err));
+  forget(batch);
 }
+
+async function forget(batch) {
+  if (!batch.length) return;
+  await store.remove(batch.map((s) => s.id)).catch((err) => console.warn('삭제 실패', err));
+  for (const s of unkept) keep(s);
+  checkStorage();
+}
+
+/* ---------- 전체 저장 ---------- */
+
+// 사진이 많으면 묶음으로 나눈다. 누르는 순간 바로 공유할 수 있게 다음 묶음의 파일을 미리 준비해 둔다
+let next = null; // { items, files, share: 공유할 수 있는지 }
+let nextKey = ''; // next 를 만들었거나 만들고 있는 묶음
+let limit = SHARE_BATCH;
+let done = 0; // 보기 화면을 연 뒤 저장한 묶음 수
+
+function cut(items) {
+  const parts = [];
+  let bytes = Infinity;
+  for (const s of items) {
+    if (bytes + s.size > SHARE_BYTES || parts.at(-1).length >= limit) {
+      parts.push([]);
+      bytes = 0;
+    }
+    parts.at(-1).push(s);
+    bytes += s.size;
+  }
+  return parts;
+}
+
+function renderSaveAll() {
+  const items = unsaved();
+  const parts = cut(items);
+  const split = done + parts.length > 1 && next?.share !== false;
+  const label = `${done + 1}/${done + parts.length}`;
+  const button = $('vSaveAll');
+  button.hidden = items.length < 2 && !(done && items.length);
+  button.textContent = done && split ? `다음 묶음 저장 (${label})` : `전체 저장 (${items.length})`;
+  button.disabled = !next;
+  $('vPart').hidden = button.hidden || !split;
+  $('vPart').textContent = `${items.length}장을 나눠 저장합니다. 이번 묶음 ${parts[0]?.length}장 (${label})`;
+  if (!button.hidden) prepare(parts[0]);
+}
+
+async function prepare(items) {
+  const key = items.map((s) => s.id).join();
+  if (key === nextKey) return;
+  nextKey = key;
+  next = null;
+  $('vSaveAll').disabled = true;
+  let files;
+  try {
+    files = await filesOf(items);
+  } catch (err) {
+    if (key !== nextKey) return;
+    console.warn('사진 읽기 실패', err);
+    toast('사진을 읽지 못했습니다. 다시 눌러 주세요.');
+    next = { items, files: null }; // 누르면 다시 준비한다
+    $('vSaveAll').disabled = false;
+    return;
+  }
+  if (key !== nextKey) return; // 기다리는 사이에 목록이 바뀌었다
+  const lost = items.filter((s, i) => !files[i]);
+  if (lost.length) {
+    discard(lost); // 다른 창에서 이미 저장하거나 지운 것
+    return;
+  }
+  const n = shareable(files);
+  next = { items: items.slice(0, n || 1), files: files.slice(0, n || 1), share: n > 0 };
+  if (n && n < items.length) {
+    limit = n;
+    nextKey = next.items.map((s) => s.id).join();
+  }
+  renderSaveAll();
+}
+
+function resetBatch() {
+  next = null;
+  nextKey = '';
+}
+
+$('vSaveAll').addEventListener('click', async () => {
+  if (!next) return;
+  const { items, files } = next;
+  if (!files) {
+    resetBatch();
+    renderSaveAll();
+    return;
+  }
+  if (!next.share) {
+    download(items[0], files[0]);
+    return;
+  }
+  const result = await share(files, '저장하지 못했습니다. 사진은 그대로 있습니다. 다시 눌러 주세요.');
+  if (result === 'saved') {
+    done++;
+    discard(items);
+  } else if (result === 'failed') {
+    limit = Math.ceil(items.length / 2); // 너무 커서 실패했을 수 있으므로 더 작은 묶음으로 다시 한다
+    resetBatch();
+    if (!$('viewer').hidden) renderSaveAll();
+  }
+});
 
 /* ---------- 보기 화면 ---------- */
 
 let viewing = null;
 let viewUrl = '';
 let viewShown = null;
+let viewFile = null; // 보고 있는 사진의 파일. 누르는 순간 바로 공유할 수 있게 들고 있다
 
 function renderViewer() {
   if (!shots.includes(viewing)) viewing = shots.at(-1);
@@ -1223,30 +1391,48 @@ function renderViewer() {
     return;
   }
   const i = shots.indexOf(viewing);
-  if (viewShown !== viewing) {
-    clearMedia();
-    viewShown = viewing;
-    viewUrl = URL.createObjectURL(viewing.blob);
-    const isVideo = viewing.type.startsWith('video/'); // 예전 판에서 찍어 아직 저장하지 않은 것
-    const el = document.createElement(isVideo ? 'video' : 'img');
-    if (isVideo) {
-      el.controls = true;
-      el.playsInline = true;
-      el.setAttribute('playsinline', '');
-      el.preload = 'metadata';
-      el.poster = viewing.thumb;
-    } else {
-      el.alt = '촬영한 사진';
-    }
-    el.src = viewUrl;
-    $('viewerMedia').append(el);
-  }
-  const unsaved = shots.filter((s) => !s.shared).length;
-  $('vInfo').textContent = `${i + 1} / ${shots.length} (${viewing.shared ? '공유함' : '저장 전'})`;
-  $('vSaveAll').textContent = `모두 저장 (${unsaved})`;
-  $('vSaveAll').hidden = unsaved < 2;
+  if (viewShown !== viewing) showMedia(viewing);
+  $('vInfo').textContent = `${i + 1} / ${shots.length} (${viewing.downloaded ? '내려받음' : '저장 전'})`;
   $('vPrev').disabled = i === 0;
   $('vNext').disabled = i === shots.length - 1;
+  renderSaveAll();
+}
+
+async function showMedia(s) {
+  clearMedia();
+  viewShown = s;
+  $('vSave').disabled = true;
+  let file;
+  try {
+    [file] = await filesOf([s]);
+  } catch (err) {
+    console.warn('사진 읽기 실패', err);
+    if (viewShown !== s) return;
+    viewShown = null; // 다음에 그릴 때 다시 읽는다
+    toast('사진을 읽지 못했습니다. 닫았다가 다시 열어 주세요.');
+    return;
+  }
+  if (viewShown !== s) return;
+  if (!file) {
+    discard([s]);
+    return;
+  }
+  viewFile = file;
+  $('vSave').disabled = false;
+  viewUrl = URL.createObjectURL(file);
+  const isVideo = s.type.startsWith('video/'); // 예전 판에서 찍어 아직 저장하지 않은 것
+  const el = document.createElement(isVideo ? 'video' : 'img');
+  if (isVideo) {
+    el.controls = true;
+    el.playsInline = true;
+    el.setAttribute('playsinline', '');
+    el.preload = 'metadata';
+    el.poster = s.thumb;
+  } else {
+    el.alt = '촬영한 사진';
+  }
+  el.src = viewUrl;
+  $('viewerMedia').append(el);
 }
 
 function clearMedia() {
@@ -1259,11 +1445,13 @@ function clearMedia() {
   el?.remove();
   if (viewUrl) URL.revokeObjectURL(viewUrl);
   viewUrl = '';
+  viewFile = null;
   viewShown = null;
 }
 
 function closeViewer() {
   clearMedia();
+  resetBatch();
   viewing = null;
   $('viewer').hidden = true;
   if (stream && track.muted) restart(); // 동영상 재생이 카메라를 멈춘 경우
@@ -1276,23 +1464,24 @@ function step(d) {
 
 $('btnThumb').addEventListener('click', () => {
   viewing = shots.at(-1);
+  limit = SHARE_BATCH;
+  done = 0;
   $('viewer').hidden = false;
+  checkStorage();
   renderViewer();
 });
 $('vClose').addEventListener('click', closeViewer);
 $('vPrev').addEventListener('click', () => step(-1));
 $('vNext').addEventListener('click', () => step(1));
-$('vSave').addEventListener('click', () => share([viewing]));
-$('vSaveAll').addEventListener('click', () => share(shots.filter((s) => !s.shared)));
+$('vSave').addEventListener('click', async () => {
+  const s = viewShown;
+  if (!viewFile) return;
+  if (!canShare([viewFile])) download(s, viewFile);
+  else if (await share([viewFile]) === 'saved') discard([s]);
+});
 $('vDelete').addEventListener('click', () => {
-  const s = viewing;
-  if (!s.shared && !confirm('아직 저장하지 않은 항목입니다. 삭제할까요?')) return;
-  const i = shots.indexOf(s);
-  shots = shots.filter((x) => x !== s);
-  viewing = shots[Math.min(i, shots.length - 1)];
-  store.remove(s.id).catch((err) => console.warn('삭제 실패', err));
-  renderThumb();
-  renderViewer();
+  if (!viewing.downloaded && !confirm('아직 저장하지 않은 항목입니다. 삭제할까요?')) return;
+  discard([viewing]);
 });
 
 /* ---------- 버튼 ---------- */
@@ -1512,7 +1701,7 @@ document.addEventListener('visibilitychange', () => {
   if (burst) burst.going = false; // 누른 채 앱을 벗어나면 손을 뗀 것을 알 수 없다
   if (!document.hidden) {
     // 홈 화면 앱은 며칠씩 떠 있으므로 돌아올 때마다 새 버전을 확인하고, 받아 둔 것이 있으면 적용한다
-    if (updated && !busy && !onlyInMemory && $('viewer').hidden) {
+    if (updated && !busy && !unstored.size && $('viewer').hidden) {
       location.reload();
       return;
     }
@@ -1536,8 +1725,22 @@ navigator.storage?.persist?.().catch(() => {});
 store.loadAll().then((saved) => {
   // 불러오는 사이에 찍은 사진이 있을 수 있다
   const known = new Set(shots.map((s) => s.id));
-  shots = [...saved.filter((s) => !known.has(s.id)), ...shots];
+  // v11 까지는 공유한 항목을 표시만 하고 남겨 두었다. 공유 창이 없는 브라우저에서는 그 표시가
+  // 내려받기였으므로 지우지 않고 내려받음으로 바꿔 둔다
+  const old = saved.filter((s) => s.shared);
+  const sharing = canShare([new File([''], 'a.jpg', { type: 'image/jpeg' })]);
+  if (!sharing) {
+    for (const s of old) {
+      s.shared = false;
+      s.downloaded = true;
+      store.update(s.id, { shared: false, downloaded: true }).catch((err) => console.warn('보관 상태 갱신 실패', err));
+    }
+  }
+  shots = [...saved.filter((s) => !s.shared && !known.has(s.id)), ...shots];
   renderThumb();
+  if (!$('viewer').hidden) renderViewer();
+  checkStorage();
+  if (sharing) forget(old);
 }).catch((err) => console.warn('보관함 열기 실패', err));
 
 const level = startLevel({
@@ -1549,7 +1752,13 @@ const level = startLevel({
 });
 // 안 보일 때와 사진을 만드는 동안에는 쉰다
 const view = () => (ready() && !document.hidden && !busy && $('viewer').hidden ? { aspect: aspect(), digital, mirrored } : null);
-startFaces({ video, layer: $('faces'), view: () => (settings.faces ? view() : null) });
+startFaces({
+  video,
+  layer: $('faces'),
+  view: () => (settings.faces ? view() : null),
+  // 사진을 만드느라 검출을 쉬는 동안에는 조준경을 얼굴에 그대로 둔다
+  onTarget: (face) => { if (face || !busy) level.aim(face); },
+});
 startScene({ video, view, wantCode: () => settings.qr, onLight, onCode });
 render();
 restart();

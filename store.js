@@ -1,8 +1,9 @@
 // 찍은 사진을 사진 앱에 저장하기 전까지 IndexedDB 에 보관한다.
-// 항목: { id, name, type, blob, thumb, time, shared }
+// 항목: { id, name, type, blob, thumb, time, size, downloaded }. 공유가 끝난 항목은 바로 지운다
 
 const DB_NAME = 'duo-camera';
 const STORE = 'shots';
+const PAGE = 50; // 목록을 한 번에 읽는 개수
 let dbPromise = null;
 
 function open() {
@@ -27,7 +28,7 @@ async function run(mode, action, retry = true) {
     return await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE, mode);
       const req = action(tx.objectStore(STORE));
-      tx.oncomplete = () => resolve(req.result);
+      tx.oncomplete = () => resolve(req?.result);
       tx.onerror = tx.onabort = () => reject(tx.error || new Error('저장소 오류'));
     });
   } catch (err) {
@@ -39,6 +40,33 @@ async function run(mode, action, retry = true) {
   }
 }
 
-export const loadAll = () => run('readonly', (s) => s.getAll());
+// 목록만 나눠 읽는다. 사진(blob)은 들고 있지 않고 필요할 때 blobs 로 꺼낸다
+export async function loadAll() {
+  const list = [];
+  for (;;) {
+    const range = list.length ? IDBKeyRange.lowerBound(list.at(-1).id, true) : null;
+    const page = await run('readonly', (s) => s.getAll(range, PAGE));
+    for (const { blob, ...rest } of page) list.push({ ...rest, size: blob?.size || 0, blob: null }); // 사진이 빠진 예전 항목이 있어도 나머지는 읽는다
+    if (page.length < PAGE) return list;
+  }
+}
+
+// 사진을 ids 차례로 돌려준다. 없는 것은 undefined
+export async function blobs(ids) {
+  let reqs = [];
+  await run('readonly', (s) => {
+    reqs = ids.map((id) => s.get(id));
+    return null;
+  });
+  return reqs.map((r) => r.result?.blob);
+}
+
 export const put = (item) => run('readwrite', (s) => s.put(item));
-export const remove = (id) => run('readwrite', (s) => s.delete(id));
+export const remove = (ids) => run('readwrite', (s) => {
+  for (const id of ids) s.delete(id);
+});
+// 사진은 그대로 두고 표시만 고친다
+export const update = (id, patch) => run('readwrite', (s) => {
+  const req = s.get(id);
+  req.onsuccess = () => { if (req.result) s.put({ ...req.result, ...patch }); };
+});

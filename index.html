@@ -36,9 +36,10 @@
         <i class="cross"></i>
         <div class="hud">
           <div class="bar"></div>
+          <i class="dot"></i>
           <div class="scope"><b></b><b></b><b></b><b></b></div>
           <span class="deg"></span>
-          <span class="lock">LOCK<small>수평 OK</small></span>
+          <span class="lock">LOCK</span>
         </div>
       </div>
     </div>
@@ -137,10 +138,14 @@
     <button id="vDelete" type="button">삭제</button>
   </div>
   <div id="viewerMedia"></div>
+  <div id="viewerAll">
+    <p id="vFull" hidden>저장 공간이 거의 찼습니다. 사진 앱에 저장해 공간을 비우세요.</p>
+    <p id="vPart" hidden></p>
+    <button id="vSaveAll" type="button" hidden></button>
+  </div>
   <div id="viewerBottom">
     <button id="vPrev" type="button" aria-label="이전">&lt;</button>
     <button id="vSave" type="button">저장</button>
-    <button id="vSaveAll" type="button"></button>
     <button id="vNext" type="button" aria-label="다음">&gt;</button>
   </div>
   <p id="vHint">공유 창에서 "이미지 저장"을 누르면 사진 앱에 들어갑니다.</p>
