@@ -49,16 +49,16 @@ export const upVector = (beta, gamma) => [
   -Math.cos(beta * RAD) * Math.sin(gamma * RAD), Math.sin(beta * RAD), Math.cos(beta * RAD) * Math.cos(gamma * RAD),
 ];
 
-// 수평계가 그릴 모양. turn 은 screen.orientation.angle, last 는 바로 앞의 결과다.
+// 수평계가 그릴 모양. turn 은 screen.orientation.angle, last 는 바로 앞의 결과, hold 는 맞은 기울기 선이 풀리는 각도다.
 // 경계에서 깜빡이지 않도록 켜지는 각도와 꺼지는 각도를 다르게 둔다. 각도는 도 단위이고 화면에서 시계 방향이 양수다
-export function levelOf([dx, dy, z], turn, last) {
+export function levelOf([dx, dy, z], turn, last, hold = 1.4) {
   const c = Math.cos(turn * RAD);
   const s = Math.sin(turn * RAD);
   const x = dx * c - dy * s;
   const y = dx * s + dy * c;
   const tilt = Math.atan2(Math.hypot(x, y), Math.abs(z)) / RAD; // 바닥과 나란하면 0, 세우면 90
   const flat = tilt < (last?.flat ? 32 : 25);
-  const limit = last?.level && last.flat === flat ? 1.4 : 1;
+  const limit = last?.level && last.flat === flat ? (flat ? 1.4 : hold) : 1;
   if (flat) {
     // 기기 바로 아래(위)가 화면에서 보이는 쪽으로 십자선을 옮긴다
     const sign = Math.sign(z) || 1;
@@ -70,7 +70,8 @@ export function levelOf([dx, dy, z], turn, last) {
   // 눕혀 들어도 가까운 90도에 맞춘다
   const keep = last && !last.flat && Math.abs(offset(angle, last.base)) < 50;
   const base = keep ? last.base : Math.round(angle / 90) * 90;
-  return { flat, base, angle, level: Math.abs(offset(angle, base)) <= limit };
+  const off = offset(angle, base); // 맞출 방향에서 벗어난 각도
+  return { flat, base, angle, off, level: Math.abs(off) <= limit };
 }
 // 두 각도의 차이(-180~180)
 const offset = (a, b) => ((a - b) % 360 + 540) % 360 - 180;

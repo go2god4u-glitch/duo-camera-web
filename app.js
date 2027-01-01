@@ -39,7 +39,7 @@ const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent)
 const SETTINGS_KEY = 'duo-camera-settings';
 const settings = {
   ratio: '4:3', grid: false, level: true, faces: true, qr: true, mirrorSave: true, outside: true, autoSave: true,
-  sound: true, darkHint: true,
+  sound: true, darkHint: true, gameLevel: true, lockSound: false,
 };
 try {
   Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY)));
@@ -263,6 +263,10 @@ function render() {
   setLabel('btnLevel', '수평', settings.level, `수평 ${onOff(settings.level)}`);
   setLabel('btnFaces', '얼굴', settings.faces, `얼굴 인식 ${onOff(settings.faces)}`);
   setLabel('btnQR', 'QR 코드', settings.qr, `QR 코드 인식 ${onOff(settings.qr)}`);
+  setSwitch('btnGame', settings.gameLevel);
+  setSwitch('btnLockSound', settings.lockSound);
+  $('btnGame').disabled = !settings.level;
+  $('btnLockSound').disabled = !settings.level || !settings.gameLevel;
   setSwitch('btnAuto', settings.autoSave);
   setSwitch('btnSound', settings.sound);
   setSwitch('btnMirror', settings.mirrorSave);
@@ -920,7 +924,7 @@ async function sensorCanvas(view, shown) {
 // 셔터 소리. 파일 없이 짧은 잡음 두 번으로 만들고, 무음 스위치를 따르며 듣던 음악은 끊지 않는다
 let audio = null;
 function wakeAudio() {
-  if (!settings.sound || !window.AudioContext) return;
+  if (!(settings.sound || settings.lockSound) || !window.AudioContext) return;
   try {
     if (navigator.audioSession) navigator.audioSession.type = 'ambient';
     audio ||= new AudioContext();
@@ -941,6 +945,24 @@ function click(volume = 0.5, beats = [0, 0.07]) {
     source.start(audio.currentTime + at);
   }
 }
+
+// 게임 수평계가 고정될 때의 짧은 두 음
+function lockChime() {
+  if (!settings.lockSound || audio?.state !== 'running' || document.hidden || !$('viewer').hidden) return;
+  [880, 1320].forEach((pitch, i) => {
+    const at = audio.currentTime + i * 0.07;
+    const tone = audio.createOscillator();
+    const gain = audio.createGain();
+    tone.frequency.value = pitch;
+    gain.gain.setValueAtTime(0.2, at);
+    gain.gain.exponentialRampToValueAtTime(0.001, at + 0.12);
+    tone.connect(gain).connect(audio.destination);
+    tone.start(at);
+    tone.stop(at + 0.12);
+  });
+}
+// 소리는 화면을 누른 뒤에만 낼 수 있다
+document.addEventListener('click', () => { if (settings.lockSound) wakeAudio(); }, true);
 
 // 지금 프레임을 미리보기와 똑같이 잘라 담는다
 function grab() {
@@ -1357,6 +1379,14 @@ toggle('btnLevel', () => {
     if (!ok && settings.level) toast('동작 및 방향 접근이 막혀 있어 수평을 쓸 수 없습니다. 앱을 완전히 닫았다가 다시 열어 수평을 껐다 켜세요.', 5000);
   });
 });
+toggle('btnGame', () => {
+  settings.gameLevel = !settings.gameLevel;
+  level.refresh();
+});
+toggle('btnLockSound', () => {
+  settings.lockSound = !settings.lockSound;
+  wakeAudio();
+});
 toggle('btnRatio', () => {
   const names = Object.keys(RATIOS);
   settings.ratio = names[(names.indexOf(settings.ratio) + 1) % names.length];
@@ -1386,7 +1416,7 @@ $('sheet').addEventListener('pointerdown', (e) => {
   dragged = false;
 });
 $('sheet').addEventListener('pointermove', (e) => {
-  if (dragFrom === null || e.clientY - dragFrom < $('sheet').offsetHeight * 0.12) return;
+  if (dragFrom === null || e.clientY - dragFrom < $('sheet').offsetHeight * 0.1) return;
   dragFrom = null;
   dragged = true;
   showSheet(false);
@@ -1513,6 +1543,8 @@ store.loadAll().then((saved) => {
 const level = startLevel({
   layer: $('level'),
   enabled: () => settings.level,
+  game: () => settings.gameLevel,
+  onLock: lockChime,
   hint: () => toast('화면을 한 번 누르고 허용하면 수평이 켜집니다', 6000),
 });
 // 안 보일 때와 사진을 만드는 동안에는 쉰다

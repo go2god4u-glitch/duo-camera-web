@@ -34,6 +34,12 @@
         <i class="line"></i>
         <i class="mark"></i>
         <i class="cross"></i>
+        <div class="hud">
+          <div class="bar"></div>
+          <div class="scope"><b></b><b></b><b></b><b></b></div>
+          <span class="deg"></span>
+          <span class="lock">LOCK<small>수평 OK</small></span>
+        </div>
       </div>
     </div>
     <div id="zoom" role="group" aria-label="줌"></div>
@@ -114,6 +120,8 @@
     </button>
   </div>
   <div id="switches">
+    <button id="btnGame" type="button" role="switch">게임 수평계</button>
+    <button id="btnLockSound" type="button" role="switch">수평 고정 소리</button>
     <button id="btnAuto" type="button" role="switch">촬영 후 바로 저장 창</button>
     <button id="btnSound" type="button" role="switch">셔터 소리</button>
     <button id="btnMirror" type="button" role="switch">전면 카메라 좌우 방향 유지</button>

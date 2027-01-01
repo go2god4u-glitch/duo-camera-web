@@ -176,6 +176,114 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 #level.on .mark { opacity: 1; }
 #level.flat .line, #level.flat .base, #level:not(.flat) .mark, #level:not(.flat) .cross { display: none; }
 
+/* 게임 수평계. 길이 단위 --s 는 미리보기 짧은 변의 1%. 3도 안(.near)에서 모서리 브래킷이 --open(1~0)을 따라 좁혀지고,
+   맞으면(.on) 가운데에 붙어 맥동한다. 고정 전에는 피사체가 비치게 반투명하다 */
+#level { container-type: size; }
+#level.game { filter: none; }
+#level.game .line, #level.game .base, #level:not(.game) .hud { display: none; }
+#level .hud {
+  --s: 1cqmin;
+  --half: calc(var(--span, 100cqw) * .44);
+  --edge: rgba(0, 0, 0, .5);
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  color: #fff;
+  opacity: .7;
+  transition: opacity .25s, color .25s;
+}
+#level.near .hud { color: var(--accent); opacity: .85; }
+#level.on .hud { color: #4dff5e; opacity: 1; }
+#level .hud *, #level .hud::before, #level .hud::after, #level .bar::before, #level .bar::after, #level .scope::before, #level .scope::after { position: absolute; }
+/* 막대 끝이 닿아야 할 양쪽의 고정된 눈금 */
+#level .hud::before, #level .hud::after {
+  content: "";
+  top: calc(var(--s) * -4.5);
+  left: calc(var(--half) + var(--s) * 1.5);
+  width: calc(var(--s) * 1.8);
+  height: calc(var(--s) * 9);
+  border-radius: var(--s);
+  background: currentColor;
+  box-shadow: 0 0 0 calc(var(--s) * .35) var(--edge);
+}
+#level .hud::before { left: calc(var(--half) * -1 - var(--s) * 3.3); }
+#level .bar {
+  top: calc(var(--s) * -1.5);
+  left: calc(var(--half) * -1);
+  width: calc(var(--half) * 2);
+  height: calc(var(--s) * 3);
+  background: linear-gradient(currentColor, currentColor) 50% 50% / calc(100% - var(--s) * 4) 18% no-repeat;
+  transition: transform .1s ease-out;
+}
+#level .bar::before, #level .bar::after {
+  content: "";
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(var(--half) - var(--s) * 30);
+  border-radius: calc(var(--s) * 1.5);
+  background: currentColor;
+  box-shadow: 0 0 0 calc(var(--s) * .35) var(--edge);
+  transition: width .25s ease-out, box-shadow .25s;
+}
+#level .bar::after { left: auto; right: 0; }
+#level.on .bar::before, #level.on .bar::after {
+  width: calc(var(--half) - var(--s) * 16);
+  box-shadow: 0 0 0 calc(var(--s) * .35) var(--edge), 0 0 calc(var(--s) * 4) currentColor;
+}
+#level .scope { filter: drop-shadow(0 0 calc(var(--s) * .4) rgba(0, 0, 0, .8)); }
+#level .scope b {
+  --r: calc(var(--s) * (12 + 9 * var(--open, 1)));
+  --n: calc(var(--r) * -1);
+  width: calc(var(--s) * 8);
+  height: calc(var(--s) * 8);
+  border: 0 solid currentColor;
+  transition: transform .2s ease-out;
+}
+#level .scope b:nth-child(1) { border-width: calc(var(--s) * 1.7) 0 0 calc(var(--s) * 1.7); transform: translate(var(--n), var(--n)); }
+#level .scope b:nth-child(2) { border-width: calc(var(--s) * 1.7) calc(var(--s) * 1.7) 0 0; transform: translate(calc(var(--r) - 100%), var(--n)); }
+#level .scope b:nth-child(3) { border-width: 0 calc(var(--s) * 1.7) calc(var(--s) * 1.7) 0; transform: translate(calc(var(--r) - 100%), calc(var(--r) - 100%)); }
+#level .scope b:nth-child(4) { border-width: 0 0 calc(var(--s) * 1.7) calc(var(--s) * 1.7); transform: translate(var(--n), calc(var(--r) - 100%)); }
+#level.on .scope b { transition: transform .32s cubic-bezier(.3, 2.6, .5, 1); }
+#level .scope::before, #level .scope::after { content: ""; border-radius: 50%; }
+#level .scope::before { inset: calc(var(--s) * -1.6); background: currentColor; }
+#level .scope::after { inset: calc(var(--s) * -17); border: var(--s) solid currentColor; opacity: 0; }
+#level.on .scope { animation: level-pulse 1.1s .32s ease-in-out infinite; }
+#level.on .scope::after { animation: level-burst .5s ease-out; }
+@keyframes level-pulse { 50% { transform: scale(1.1); } }
+@keyframes level-burst { 0% { opacity: 1; transform: scale(.6); } 100% { opacity: 0; transform: scale(1.7); } }
+#level .deg {
+  top: calc(var(--s) * -31);
+  transform: translate(-50%, -50%);
+  font-size: calc(var(--s) * 12);
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 calc(var(--s) * .6) #000, 0 0 calc(var(--s) * 1.5) rgba(0, 0, 0, .8);
+}
+#level .lock {
+  top: calc(var(--s) * 27);
+  display: flex;
+  align-items: center;
+  gap: calc(var(--s) * 2.5);
+  padding: calc(var(--s) * 2) calc(var(--s) * 4);
+  border-radius: calc(var(--s) * 8);
+  background: #4dff5e;
+  color: #000;
+  font-size: calc(var(--s) * 9);
+  font-weight: 900;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(.5);
+  transition: opacity .15s, transform .2s;
+}
+#level .lock small { position: static; font-size: 62%; font-weight: 800; }
+#level.on .lock { opacity: 1; transform: translate(-50%, -50%); transition: opacity .1s, transform .32s cubic-bezier(.3, 2.2, .5, 1); }
+@media (prefers-reduced-motion: reduce) {
+  #level.on .scope, #level.on .scope::after { animation: none; }
+}
+
 #zoom {
   flex: none;
   display: flex;
