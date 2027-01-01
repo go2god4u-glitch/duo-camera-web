@@ -16,6 +16,16 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "1.0.6",
+          "buildVersion": "6",
+          "date": "2027-01-01T06:16:39Z",
+          "localizedDescription": "자동 빌드 6",
+          "downloadURL": "https://github.com/go2god4u-glitch/duo-camera-web/releases/download/build-6/DuoCamera-unsigned.ipa",
+          "size": 673158,
+          "sha256": "76d3d2fac77b879ce29b319774a9c523fc425612fc43fc8dd80c5ccdef569435",
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.5",
           "buildVersion": "5",
           "date": "2027-01-01T05:29:19Z",
@@ -41,7 +51,8 @@
         "privacy": {
           "NSCameraUsageDescription": "사진을 찍기 위해 카메라를 사용합니다.",
           "NSMicrophoneUsageDescription": "라이브 포토에 소리를 담기 위해 마이크를 사용합니다.",
-          "NSPhotoLibraryAddUsageDescription": "찍은 사진을 사진 앱에 저장합니다."
+          "NSPhotoLibraryAddUsageDescription": "찍은 사진을 사진 앱에 저장합니다.",
+          "NSPhotoLibraryUsageDescription": "이 앱에서 찍은 사진을 사진 앱에서도 삭제할 때만 사용합니다. 허용하지 않아도 저장은 됩니다."
         }
       }
     }
