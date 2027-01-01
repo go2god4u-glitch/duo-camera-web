@@ -36,13 +36,13 @@ const DARK = 50; // 화면 평균 밝기(0~255)가 이보다 낮으면 어둡다
 const DARK_REST = 30_000; // 어두움 안내를 다시 띄우기까지의 시간(ms)
 // 단축어 앱에 "기본카메라"라는 이름으로 만들어 둔 단축어를 실행한다
 const STOCK_CAMERA = `shortcuts://run-shortcut?name=${encodeURIComponent('기본카메라')}`;
-const CONTROLS = 31.5; // 미리보기 아래 하단 바(+ 버튼 줄과 셔터 줄)의 전체 높이. styles.css 의 --c 단위
+const CONTROLS = 31.5; // 미리보기 아래 하단 바(안내 줄과 셔터 줄)의 전체 높이. styles.css 의 --c 단위
 const COMPACT = 19; // 모든 컨트롤을 한 줄로 합쳤을 때의 높이
 const MOVE_HOLD = 1000; // 셔터를 이만큼(ms) 움직이지 않고 누르고 있으면 위치 이동 모드
 const MOVE_SLOP = 10; // 그 사이 이만큼(px) 넘게 움직이면 길게 누르기로 치지 않는다
 // 셔터의 기본 자리(v20): 가운데가 셔터 줄 너비의 x 배 지점(577px 화면에서 약 413), 앞에 오는 버튼 수 k(썸네일, 줌 칩). 전환은 맨 오른쪽
 const SHUTTER_HOME = { x: 0.716, k: 2 };
-const ROW = 96; // 셔터 줄(썸네일, 줌 칩 셋, 전환, 셔터. 한 줄로 합치면 + 버튼까지)에 필요한 너비
+const ROW = 100; // 셔터 줄(설정, 썸네일, 줌 칩 셋, 셔터, 전환)에 필요한 너비
 
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent)
   || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -107,7 +107,7 @@ let luma = 255; // 화면의 평균 밝기(0~255)
 let toastTimer = 0;
 const HINT = $('vHint').textContent;
 const TRASH_HINT = $('tHint').textContent;
-// 안내는 + 버튼 줄에 나온다. 보기 화면이 그 위를 덮으므로 그쪽 안내 줄에도 같은 문구를 보인다
+// 안내는 셔터 줄 위의 안내 줄에 나온다. 보기 화면이 그 위를 덮으므로 그쪽 안내 줄에도 같은 문구를 보인다
 function toast(text, ms = 3500) {
   $('toast').textContent = $('vHint').textContent = $('tHint').textContent = text;
   $('toast').classList.add('show');
@@ -182,7 +182,7 @@ function layout() {
   if (!W || !H) return;
   const u = Math.min(Math.min(W, H), Math.max(W, H) / 2) / 100;
   // 4:3 미리보기가 화면 너비를 꽉 채우도록, 세로가 모자라면 미리보기를 좁히지 않고 컨트롤을 줄인다.
-  // 15% 줄여도 모자라면 + 버튼까지 셔터 줄 한 줄로 합친다
+  // 15% 줄여도 모자라면 안내 줄까지 셔터 줄 한 줄로 합친다
   const pad = getComputedStyle($('app'));
   const innerW = W - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
   const innerH = H - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom);
@@ -204,7 +204,8 @@ function layout() {
     else $('btnThumb').after($('zoom'));
   }
 
-  if (!side) placeShutter(c, innerW, compact);
+  if (side) root.style.removeProperty('--cw');
+  else placeShutter(c, innerW, compact);
 
   const mid = $('middle');
   // 가로 화면에서 줌 칩 띠의 두께. 세로로 세워도 같다. 세로 화면에서는 하단 바 안에 있어 자리를 차지하지 않는다
@@ -225,7 +226,7 @@ function layout() {
   placeVideo();
 }
 
-// 세로 화면의 셔터 줄에서 셔터의 가로 자리를 정한다. 썸네일, 줌 칩, 전환은 제 순서를 지키며 셔터 양쪽으로 비켜선다.
+// 세로 화면의 셔터 줄에서 셔터의 가로 자리를 정한다. 설정 버튼은 맨 왼쪽에 고정이고(v22), 썸네일, 줌 칩, 전환은 제 순서를 지키며 셔터 양쪽으로 비켜선다.
 // 줌 칩 사이에도 놓을 수 있다(k 1.5, 왼쪽에 칩 j 개). 이때 줌 칩 띠는 그대로 한 줄이고 셔터 자리만큼 칩 사이를 벌린다.
 // 셔터가 닿기 전에는 다른 버튼이 움직이지 않도록 앞에 오는 버튼 수 k 는 되도록 그대로 둔다. 숫자는 styles.css 의 셔터 줄과 맞춘다(단위 --c)
 let shutterNow = { ...SHUTTER_HOME }; // 지금 화면에 놓인 자리
@@ -234,15 +235,20 @@ function placeShutter(c, innerW, compact) {
   const want = moving?.at || (settings.shutterX == null ? SHUTTER_HOME : { x: settings.shutterX, k: settings.shutterK, j: settings.shutterJ });
   const chips = Math.max(1, $('zoom').querySelectorAll('button').length);
   const S = 17.5;
-  // 한 줄 배치에서는 + 버튼이 셔터 바로 왼쪽에 붙어 함께 움직인다
-  // chip 은 줌 칩 하나의 너비, zoom 은 줄 끝에서 첫 줌 칩까지의 거리
-  const m = compact ? { pad: 4, w: [13, chips * 10, 13], gap: 1, pre: 10.5, chip: 10, zoom: 18 } : { pad: 5, w: [13, chips * 11 + 3, 13], gap: 3, pre: 0, chip: 11, zoom: 19.5 };
+  // padL, pad 는 줄의 왼쪽, 오른쪽 여백, lead 는 맨 왼쪽 설정 버튼과 그 옆 간격. 셔터는 그 오른쪽에서만 움직인다
+  // chip 은 줌 칩 하나의 너비, zoom 과 zoomR 은 줄의 왼쪽, 오른쪽 끝에서 줌 칩 띠까지의 거리, split 은 줌 칩 사이에 놓인 셔터와 칩의 간격
+  // gl, gr 은 앞에 오는 버튼 수 k 마다 셔터 왼쪽, 오른쪽에 두는 간격. 설정 버튼과는 4, 줌 칩과는 5 이상 띄운다. el, er 은 그중 셔터의 여백으로 주는 몫
+  // 줌 칩과 셔터 사이가 넉넉하도록 줌 칩 너비를 좁히고(v21 까지 11) 왼쪽 여백도 줄여 설정, 썸네일, 줌 칩을 왼쪽으로 붙인다
+  const chip = compact ? 10 : 9.5;
+  const m = compact
+    ? { padL: 4, pad: 4, lead: 10.5, w: [13, chips * chip, 13], chip, zoom: 28.5, zoomR: 18, split: 1.5, gl: [3, 1, 6, 3], gr: [3, 5.5, 1, 0], el: [3, 0, 4, 0], er: [0, 3.5, 0, 0] }
+    : { padL: 3, pad: 4, lead: 10.5, w: [13, chips * chip + 3, 13], chip, zoom: 27.5, zoomR: 19, split: 3, gl: [3, 3, 3, 3], gr: [3, 3, 3, 0], el: [3, 3, 3, 3], er: [3, 3, 3, 0] };
   const sum = (a) => a.reduce((t, v) => t + v, 0);
-  // 셔터를 놓을 수 있는 순서. 왼쪽부터 맨 앞, 썸네일 뒤, 줌 칩 사이, 줌 칩 뒤, 맨 뒤
+  // 셔터를 놓을 수 있는 순서. 왼쪽부터 설정 버튼 뒤, 썸네일 뒤, 줌 칩 사이, 줌 칩 뒤, 맨 뒤
   const spots = [{ k: 0 }, { k: 1 }, ...Array.from({ length: chips - 1 }, (_, i) => ({ k: 1.5, j: i + 1 })), { k: 2 }, { k: 3 }];
   const span = ({ k, j }) => {
-    const left = j ? m.zoom + j * m.chip + m.gap + m.pre : m.pad + sum(m.w.slice(0, k)) + (compact ? k : Math.min(k, 1)) * m.gap + m.pre;
-    const right = j ? m.zoom + (chips - j) * m.chip + m.gap : m.pad + sum(m.w.slice(k)) + (compact ? 3 - k : Math.min(3 - k, 1)) * m.gap;
+    const left = j ? m.zoom + j * m.chip + m.split : m.padL + m.lead + sum(m.w.slice(0, k)) + m.gl[k];
+    const right = j ? m.zoomR + (chips - j) * m.chip + m.split : m.pad + sum(m.w.slice(k)) + m.gr[k];
     const lo = (left + S / 2) * c;
     const hi = innerW - (right + S / 2) * c;
     return lo > hi ? { left, right, lo: (lo + hi) / 2, hi: (lo + hi) / 2 } : { left, right, lo, hi };
@@ -251,7 +257,7 @@ function placeShutter(c, innerW, compact) {
   let home = spots.findIndex((s) => s.k === want.k && (s.j || 0) === (want.j || 0));
   if (home < 0) home = spots.length - 2; // 줌 칩 뒤(SHUTTER_HOME)
   const off = (s) => Math.abs(x - clamp(x, span(s).lo, span(s).hi));
-  // 기본 자리는 화면이 좁아도 순서(썸네일, 줌 칩, 셔터, 전환)를 지킨다. 옮긴 자리는 가장 가까이 놓을 수 있는 순서를 고른다
+  // 기본 자리는 화면이 좁아도 순서(설정, 썸네일, 줌 칩, 셔터, 전환)를 지킨다. 옮긴 자리는 가장 가까이 놓을 수 있는 순서를 고른다
   const spot = want === SHUTTER_HOME ? spots[home]
     : spots[spots.map((_, i) => i).sort((a, b) => off(spots[a]) - off(spots[b]) || Math.abs(a - home) - Math.abs(b - home))[0]];
   const { k, j = 0 } = spot;
@@ -262,13 +268,15 @@ function placeShutter(c, innerW, compact) {
   const px = (v) => `${Math.max(0, v)}px`;
   const set = (name, v) => root.style.setProperty(name, v);
   set('--sx', `${sx}px`);
+  if (compact) root.style.removeProperty('--cw');
+  else set('--cw', chip);
   if (j) root.dataset.split = j;
   else delete root.dataset.split;
   if (j) {
-    // 줌 칩 사이: 셔터(한 줄 배치에서는 + 버튼도)는 줄에서 빠져 칩 사이의 빈자리 위에 놓인다(styles.css 의 [data-split])
+    // 줌 칩 사이: 셔터는 줄에서 빠져 칩 사이의 빈자리 위에 놓인다(styles.css 의 [data-split])
     const holeL = j * m.chip * c;
-    const holeR = sx + (S / 2 + m.gap) * c - m.zoom * c;
-    const zoomW = innerW - 2 * m.zoom * c;
+    const holeR = sx + (S / 2 + m.split) * c - m.zoom * c;
+    const zoomW = innerW - (m.zoom + m.zoomR) * c;
     set('--zh', px(holeR - holeL));
     // 줌 눈금, 한 줄 배치의 안내와 노출 막대는 셔터를 피해 넓은 쪽에 놓는다
     const wideLeft = holeL >= zoomW - holeR;
@@ -276,12 +284,8 @@ function placeShutter(c, innerW, compact) {
     set('--dr', px(wideLeft ? zoomW - holeL : 0));
     set('--so', 5);
     if (compact) {
-      set('--zc', 2);
-      set('--cols', 'auto minmax(0, 1fr) auto');
-    } else {
-      const more = 4.75 * c + 1.5 * c;
-      set('--tl', px(sx > innerW / 2 ? 4 * c : sx + more));
-      set('--tr', px(sx > innerW / 2 ? innerW - sx + more : 4 * c));
+      set('--zc', 3);
+      set('--cols', 'auto auto minmax(0, 1fr) auto');
     }
     return;
   }
@@ -292,21 +296,13 @@ function placeShutter(c, innerW, compact) {
   const before = sx - (S / 2 + at.left) * c;
   const after = innerW - sx - (S / 2 + at.right) * c;
   set('--so', 2 * k - 1);
+  set('--sml', px(m.el[k] * c + (zoomLeft ? 0 : before)));
+  set('--smr', px(m.er[k] * c + (zoomLeft ? after : 0)));
   if (compact) {
-    set('--mml', px(zoomLeft ? 0 : before));
-    set('--smr', px(zoomLeft ? after : 0));
-    set('--sml', '0px');
-    const zc = zoomLeft ? 2 : 4;
+    // 열 순서: 설정, 그다음 썸네일, 줌 칩, 전환 사이에 셔터
+    const zc = zoomLeft ? 3 : 4;
     set('--zc', zc);
     set('--cols', [1, 2, 3, 4, 5].map((i) => (i === zc ? 'minmax(0, 1fr)' : 'auto')).join(' '));
-  } else {
-    const g = m.gap * c;
-    set('--sml', px((k ? g : 0) + (zoomLeft ? 0 : before)));
-    set('--smr', px(zoomLeft ? (k < 3 ? g : 0) + after : g));
-    // 노출 막대와 배너는 + 버튼을 피해 넓은 쪽에 놓는다
-    const more = 4.75 * c + 1.5 * c;
-    set('--tl', px(sx > innerW / 2 ? 4 * c : sx + more));
-    set('--tr', px(sx > innerW / 2 ? innerW - sx + more : 4 * c));
   }
 }
 
@@ -843,7 +839,7 @@ function applyGain(canvas) {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 }
 
-// 노출 막대는 미리보기 아래 + 버튼 줄에 나온다. 바꾼 값이나 잠금이 있으면 계속 보이지만,
+// 노출 막대는 미리보기 아래 안내 줄에 나온다. 바꾼 값이나 잠금이 있으면 계속 보이지만,
 // 한 줄 배치에서는 줌 칩 자리를 쓰므로 잠깐만 보인다
 let tuneTimer = 0;
 function openTune(asked = locked) {
@@ -2008,7 +2004,7 @@ $('btnShutter').addEventListener('pointerdown', (e) => {
   held = false;
   wakeAudio();
   clearTimeout(holdTimer);
-  if (moving) { // + 설정의 "셔터 위치 이동"으로 들어온 경우. 누르자마자 끌 수 있다
+  if (moving) { // 설정의 "셔터 위치 이동"으로 들어온 경우. 누르자마자 끌 수 있다
     held = true;
     if (moving.id == null) grabShutter(e);
     return;
@@ -2177,7 +2173,7 @@ $('sheet').addEventListener('click', (e) => {
 
 /* ---------- QR 코드와 어두움 안내 ---------- */
 
-// + 버튼 줄에 한 번에 하나만 띄운다. 둘 다 있으면 QR 코드가 먼저다
+// 안내 줄에 한 번에 하나만 띄운다. 둘 다 있으면 QR 코드가 먼저다
 let banner = null; // { kind, text, copy }
 function showBanner(kind, text, button, href) {
   banner = { kind, copy: href ? null : text };

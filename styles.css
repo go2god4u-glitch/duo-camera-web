@@ -308,6 +308,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 }
 
 /* 줌 칩. 세로 화면에서는 셔터 줄의 썸네일 옆에 왼쪽부터 놓이고, 전환 버튼 앞까지 남는 자리는 줌 눈금이 쓴다.
+   셔터 줄의 칩 너비 --cw 는 placeShutter 가 정한다(v22 부터 9.5). 셔터 쪽(오른쪽) 여백이 조금 더 넓다.
    가로 화면에서는 layout() 이 미리보기 아래로 옮긴다 */
 #zoom {
   position: relative;
@@ -316,14 +317,14 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   display: flex;
   align-items: center;
   height: calc(var(--c) * 17.5);
-  margin: 0 calc(var(--c) * 1.5);
+  margin: 0 calc(var(--c) * 2) 0 calc(var(--c) * 1);
   touch-action: none;
 }
 /* 누르는 영역은 버튼 전체, 보이는 원은 그보다 작다 */
 #zoom button {
   position: relative;
   z-index: 0;
-  width: calc(var(--c) * 11);
+  width: calc(var(--c) * var(--cw, 11));
   height: calc(var(--c) * 10.5);
   font-size: calc(var(--c) * 2.9);
   font-weight: 600;
@@ -396,7 +397,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   font-weight: 700;
 }
 
-/* 하단 바: 위는 안내와 + 버튼 줄, 아래는 셔터 줄. 높이를 바꾸면 app.js 의 CONTROLS 도 맞춘다 */
+/* 하단 바: 위는 안내 줄, 아래는 셔터 줄. 높이를 바꾸면 app.js 의 CONTROLS 도 맞춘다 */
 #bottom { position: relative; flex: none; padding-bottom: calc(var(--c) * 1.5); }
 #strip {
   position: relative;
@@ -405,10 +406,12 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   align-items: center;
   height: calc(var(--c) * 9.5);
 }
-/* + 버튼은 셔터 바로 위에서 가운데를 맞춘다. --sx 는 셔터 가운데의 x(app.js 의 placeShutter 가 갱신) */
+/* 설정 버튼(톱니바퀴, v22)은 셔터를 누르다 잘못 누르지 않도록 셔터 줄의 맨 왼쪽 끝에 고정한다.
+   셔터를 왼쪽으로 옮겨도 설정 버튼과는 항상 간격을 둔다(placeShutter) */
 #btnMore {
-  position: absolute;
-  left: calc(var(--sx, 71.6%) - var(--c) * 4.75);
+  flex: none;
+  order: -2;
+  margin-right: calc(var(--c) * 1);
   width: calc(var(--c) * 9.5);
   height: calc(var(--c) * 9.5);
   border-radius: 50%;
@@ -416,10 +419,10 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   place-items: center;
   background: var(--glass);
 }
-#btnMore svg { width: 54%; height: 54%; }
+#btnMore svg { width: 60%; height: 60%; stroke-width: 1.7; }
 #btnMore.on { color: var(--accent); }
 
-/* 안내 문구, 노출 막대, 배너는 셔터 위 + 버튼 줄에 나온다. 미리보기를 가리지 않는다 */
+/* 안내 문구, 노출 막대, 배너는 셔터 줄 위의 안내 줄에 나온다. 미리보기를 가리지 않는다 */
 #toast, #tune, #banner {
   position: absolute;
   inset: 0;
@@ -429,8 +432,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   text-align: center;
 }
 #tune, #banner {
-  left: var(--tl, calc(var(--c) * 4));
-  right: var(--tr, calc(var(--c) * 40));
+  left: calc(var(--c) * 4);
+  right: calc(var(--c) * 4);
   gap: calc(var(--c) * 2.5);
   background: #000;
   font-size: calc(var(--c) * 3);
@@ -475,16 +478,16 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 }
 #toast.show { opacity: 1; }
 
-/* 셔터 줄: 기본은 왼쪽부터 썸네일, 줌 칩, 셔터, 전환(v20). 셔터는 가운데보다 조금 오른쪽, 전환이 맨 오른쪽이다.
+/* 셔터 줄: 기본은 왼쪽부터 설정, 썸네일, 줌 칩, 셔터, 전환(v22). 셔터는 가운데보다 조금 오른쪽, 전환이 맨 오른쪽이다.
    셔터는 길게 눌러 옮길 수 있고, 자리(--so 순서, --sml --smr 여백)는 app.js 의 placeShutter 가 정한다.
    너비를 바꾸면 app.js 의 ROW 와 placeShutter 도 맞춘다 */
 #controls {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: calc(var(--c) * 3) calc(var(--c) * 5) 0;
+  padding: calc(var(--c) * 3) calc(var(--c) * 4) 0 calc(var(--c) * 3);
 }
-#btnThumb { order: 0; }
+#btnThumb { order: 0; flex: none; }
 #zoom { order: 2; }
 #btnFlip { order: 4; }
 #btnThumb, #btnFlip {
@@ -648,12 +651,12 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   white-space: nowrap;
 }
 
-/* 세로가 모자란 화면: 미리보기 너비를 지키려고 + 버튼까지 셔터 줄 한 줄로 합친다(layout() 이 정함).
-   기본은 왼쪽부터 썸네일, 줌 칩, + 버튼, 셔터, 전환. + 버튼은 셔터 바로 왼쪽에 붙어 함께 움직인다.
+/* 세로가 모자란 화면: 미리보기 너비를 지키려고 안내 줄까지 셔터 줄 한 줄로 합친다(layout() 이 정함).
+   기본은 왼쪽부터 설정, 썸네일, 줌 칩, 셔터, 전환. 설정 버튼은 여기서도 맨 왼쪽에 고정이다.
    열 순서(--cols, --zc)는 placeShutter 가 정한다. 높이나 너비를 바꾸면 app.js 의 COMPACT, ROW, placeShutter 도 맞춘다 */
 .compact #bottom {
   display: grid;
-  grid-template-columns: var(--cols, auto minmax(0, 1fr) auto auto auto);
+  grid-template-columns: var(--cols, auto auto minmax(0, 1fr) auto auto);
   align-items: center;
   column-gap: calc(var(--c) * 1);
   padding: calc(var(--c) * .5) calc(var(--c) * 4) calc(var(--c) * 1);
@@ -661,14 +664,13 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 .compact #controls, .compact #strip { display: contents; }
 .compact #zoom { margin: 0; }
 .compact #zoom button { width: calc(var(--c) * 10); }
-.compact #btnMore { order: var(--so, 3); position: static; margin-left: var(--mml, 0px); }
-.compact #btnShutter { margin: 0 var(--smr, 0px) 0 0; }
-[data-split].compact #btnMore { position: absolute; z-index: 1; left: calc(var(--sx) - var(--c) * 19.25); bottom: calc(var(--c) * 5); margin: 0; }
+.compact #btnMore { margin: 0; }
+.compact #btnShutter { margin: 0 var(--smr, 0px) 0 var(--sml, calc(var(--c) * 4)); }
 [data-split].compact #btnShutter { bottom: calc(var(--c) * 1); margin: 0; }
 .compact #toast, .compact #tune, .compact #banner { margin-left: var(--dl, 0px); margin-right: var(--dr, 0px); }
-.compact #toast { grid-area: 1 / var(--zc, 2); padding: 0 calc(var(--c) * 1); font-size: calc(var(--c) * 2.9); }
+.compact #toast { grid-area: 1 / var(--zc, 3); padding: 0 calc(var(--c) * 1); font-size: calc(var(--c) * 2.9); }
 /* 노출 막대와 배너가 나와 있는 동안 줌 칩은 자리를 비켜 준다 */
-.compact #tune, .compact #banner { grid-area: 1 / var(--zc, 2); inset: 0; flex-wrap: wrap; align-content: center; gap: calc(var(--c) * 1); font-size: calc(var(--c) * 2.6); }
+.compact #tune, .compact #banner { grid-area: 1 / var(--zc, 3); inset: 0; flex-wrap: wrap; align-content: center; gap: calc(var(--c) * 1); font-size: calc(var(--c) * 2.6); }
 .compact #ev, .compact #bannerText { flex: 1 0 100%; }
 .compact.tuning #zoom, .compact.bannered #zoom { visibility: hidden; }
 
@@ -682,7 +684,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   padding: calc(var(--c) * 2) 0;
 }
 .side #strip { position: static; height: calc(var(--c) * 14); }
-.side #btnMore { position: static; }
+/* 가로 화면의 설정 버튼은 오른쪽 띠의 맨 위, 안내 자리에 있다 */
+.side #btnMore { position: absolute; top: calc(var(--c) * 4.25); left: calc(50% - var(--c) * 4.75); margin: 0; }
 .side #toast { inset: calc(var(--c) * 2) 0 auto; height: calc(var(--c) * 14); padding: 0 calc(var(--c) * 1); font-size: calc(var(--c) * 2.8); }
 /* 전환 버튼과 셔터 사이의 빈 곳을 쓴다 */
 .side #tune, .side #banner { inset: auto 0 calc(50% + var(--c) * 2.5); height: calc(var(--c) * 13); flex-wrap: wrap; align-content: center; gap: calc(var(--c) * .6); font-size: calc(var(--c) * 2.5); padding: 0 calc(var(--c) * 1); }
