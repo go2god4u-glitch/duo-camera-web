@@ -20,10 +20,10 @@ export function coverCrop(srcW, srcH, aspect, zoom = 1) {
   return { x: (srcW - w) / 2, y: (srcH - h) / 2, w, h };
 }
 
-// 크롭 결과를 담을 정수 크기. 확대는 하지 않고 면적과 긴 변 한도만 지킨다
-export function outputSize(crop, { maxArea = MAX_CANVAS_AREA, maxSide = Infinity, even = false } = {}) {
-  const k = Math.min(1, Math.sqrt(maxArea / (crop.w * crop.h)), maxSide / Math.max(crop.w, crop.h));
-  const fit = (v) => (even ? Math.max(2, 2 * Math.floor((v * k + 0.01) / 2)) : Math.max(1, Math.floor(v * k + 0.01)));
+// 크롭 결과를 담을 정수 크기. 확대는 하지 않고 면적 한도만 지킨다
+export function outputSize(crop, maxArea = MAX_CANVAS_AREA) {
+  const k = Math.min(1, Math.sqrt(maxArea / (crop.w * crop.h)));
+  const fit = (v) => Math.max(1, Math.floor(v * k + 0.01));
   return { w: fit(crop.w), h: fit(crop.h) };
 }
 
@@ -41,6 +41,39 @@ export function boxToSource(u, v, srcW, srcH, aspect, zoom, mirrored) {
     y: clamp((c.y + v * c.h) / srcH, 0, 1),
   };
 }
+
+const RAD = Math.PI / 180;
+
+// deviceorientation 의 beta, gamma 를 기기 좌표(x 오른쪽, y 위쪽, z 화면 앞쪽)에서 본 하늘 방향으로 바꾼다
+export const upVector = (beta, gamma) => [
+  -Math.cos(beta * RAD) * Math.sin(gamma * RAD), Math.sin(beta * RAD), Math.cos(beta * RAD) * Math.cos(gamma * RAD),
+];
+
+// 수평계가 그릴 모양. turn 은 screen.orientation.angle, last 는 바로 앞의 결과다.
+// 경계에서 깜빡이지 않도록 켜지는 각도와 꺼지는 각도를 다르게 둔다. 각도는 도 단위이고 화면에서 시계 방향이 양수다
+export function levelOf([dx, dy, z], turn, last) {
+  const c = Math.cos(turn * RAD);
+  const s = Math.sin(turn * RAD);
+  const x = dx * c - dy * s;
+  const y = dx * s + dy * c;
+  const tilt = Math.atan2(Math.hypot(x, y), Math.abs(z)) / RAD; // 바닥과 나란하면 0, 세우면 90
+  const flat = tilt < (last?.flat ? 32 : 25);
+  const limit = last?.level && last.flat === flat ? 1.4 : 1;
+  if (flat) {
+    // 기기 바로 아래(위)가 화면에서 보이는 쪽으로 십자선을 옮긴다
+    const sign = Math.sign(z) || 1;
+    return {
+      flat, level: tilt <= limit, x: Math.atan2(-x * sign, Math.abs(z)) / RAD, y: Math.atan2(y * sign, Math.abs(z)) / RAD,
+    };
+  }
+  const angle = Math.atan2(x, y) / RAD;
+  // 눕혀 들어도 가까운 90도에 맞춘다
+  const keep = last && !last.flat && Math.abs(offset(angle, last.base)) < 50;
+  const base = keep ? last.base : Math.round(angle / 90) * 90;
+  return { flat, base, angle, level: Math.abs(offset(angle, base)) <= limit };
+}
+// 두 각도의 차이(-180~180)
+const offset = (a, b) => ((a - b) % 360 + 540) % 360 - 180;
 
 // 두 표본의 정규화 상관(-1~1). 밝기나 노출이 달라도 같은 장면이면 1에 가깝다. 밋밋한 장면은 0
 export function correlation(a, b) {
@@ -63,12 +96,6 @@ const p2 = (n) => String(n).padStart(2, '0');
 
 export const stamp = (d) =>
   `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}_${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
-
-export const clock = (ms) => {
-  const s = Math.floor(ms / 1000);
-  const mmss = `${p2(Math.floor(s / 60) % 60)}:${p2(s % 60)}`;
-  return s >= 3600 ? `${p2(Math.floor(s / 3600))}:${mmss}` : mmss;
-};
 
 // 촬영 시각만 담은 EXIF(APP1) 조각. 나중에 저장해도 사진 앱에 찍은 시각으로 들어가게 한다
 export function exifSegment(d) {

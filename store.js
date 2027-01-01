@@ -1,4 +1,4 @@
-// 찍은 사진과 동영상을 사진 앱에 저장하기 전까지 IndexedDB 에 보관한다.
+// 찍은 사진을 사진 앱에 저장하기 전까지 IndexedDB 에 보관한다.
 // 항목: { id, name, type, blob, thumb, time, shared }
 
 const DB_NAME = 'duo-camera';

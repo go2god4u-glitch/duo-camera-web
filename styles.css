@@ -112,11 +112,69 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   pointer-events: none;
 }
 #focusRing.show { animation: focus 1.2s ease-out; }
+#focusRing.lock { opacity: 1; animation-name: focus-lock; }
 @keyframes focus {
   0% { opacity: 1; transform: scale(1.35); }
   25%, 75% { opacity: 1; transform: scale(1); }
   100% { opacity: 0; }
 }
+
+@keyframes focus-lock { 0% { transform: scale(1.35); } 25%, 75% { transform: scale(1); } 50%, 100% { opacity: .5; } }
+
+/* 얼굴 상자. 자리는 faces.js 가 정한다 */
+#faces { position: absolute; inset: 0; pointer-events: none; }
+#faces div {
+  position: absolute;
+  border: calc(var(--u) * .35) solid var(--accent);
+  border-radius: 14%;
+  transition: left .1s linear, top .1s linear, width .1s linear, height .1s linear;
+}
+
+/* 수평계. 가운데 선(.line)이 기울고, 양쪽의 고정된 선(.base)과 나란해지면 노란 선 하나로 합쳐진다.
+   바닥이나 하늘을 향하면 고정된 십자(.mark)와 움직이는 십자(.cross)로 바뀐다. 각도는 level.js 가 정한다 */
+#level {
+  position: absolute;
+  inset: 0;
+  color: #fff;
+  pointer-events: none;
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, .6));
+}
+#level i {
+  --long: calc(var(--u) * 7);
+  --thin: calc(var(--u) * .4);
+  position: absolute;
+  top: 50%;
+  left: 50%;
+}
+#level .line, #level .base {
+  width: calc(var(--u) * 44);
+  height: var(--thin);
+  margin: calc(var(--thin) / -2) calc(var(--u) * -22);
+}
+#level .line::before, #level .base::before, #level .base::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: currentColor;
+  transition: left .12s, right .12s;
+}
+#level .line::before { left: calc(var(--u) * 8); right: calc(var(--u) * 8); }
+#level .base::before { left: 0; width: calc(var(--u) * 6); }
+#level .base::after { right: 0; width: calc(var(--u) * 6); }
+#level .mark, #level .cross {
+  width: var(--long);
+  height: var(--long);
+  margin: calc(var(--long) / -2);
+  background:
+    linear-gradient(currentColor, currentColor) 50% 50% / 100% var(--thin) no-repeat,
+    linear-gradient(currentColor, currentColor) 50% 50% / var(--thin) 100% no-repeat;
+}
+#level .mark { opacity: .6; }
+#level.on { color: var(--accent); }
+#level.on .line::before { left: 0; right: 0; }
+#level.on .mark { opacity: 1; }
+#level.flat .line, #level.flat .base, #level:not(.flat) .mark, #level:not(.flat) .cross { display: none; }
 
 #zoom {
   flex: none;
@@ -125,6 +183,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   align-items: center;
   gap: calc(var(--c) * 1);
   height: calc(var(--c) * 10.5);
+  position: relative;
+  touch-action: none;
 }
 /* 누르는 영역은 버튼 전체, 보이는 원은 그보다 작다 */
 #zoom button {
@@ -149,6 +209,26 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 }
 #zoom button.on { color: var(--accent); font-size: calc(var(--c) * 3.3); }
 #zoom button.on::before { width: calc(var(--c) * 9.2); height: calc(var(--c) * 9.2); }
+
+/* 칩을 누른 채 밀면 나오는 줌 눈금. 가운데에 지금 배율이 보인다 */
+#zoom.dialing button { visibility: hidden; }
+#zoom.dialing::before, #zoom.dialing::after { position: absolute; pointer-events: none; }
+#zoom.dialing::before {
+  content: "";
+  width: calc(var(--c) * 50);
+  height: calc(var(--c) * 3);
+  bottom: 0;
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, .7) 0 1px, transparent 1px calc(var(--c) * 2.2)) var(--turn, 0) 0;
+  -webkit-mask: linear-gradient(90deg, transparent, #000 30% 70%, transparent);
+  mask: linear-gradient(90deg, transparent, #000 30% 70%, transparent);
+}
+#zoom.dialing::after {
+  content: attr(data-value);
+  color: var(--accent);
+  font-size: calc(var(--c) * 4);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
 
 #panel {
   position: absolute;
@@ -199,8 +279,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 #btnMore svg { width: 54%; height: 54%; }
 #btnMore.on { color: var(--accent); }
 
-/* 녹화 시간과 안내 문구는 셔터 위 + 버튼 줄에 나온다. 미리보기를 가리지 않는다 */
-#recTime, #toast {
+/* 안내 문구, 노출 막대, 배너는 셔터 위 + 버튼 줄에 나온다. 미리보기를 가리지 않는다 */
+#toast, #tune, #banner {
   position: absolute;
   inset: 0;
   display: flex;
@@ -208,15 +288,41 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   justify-content: center;
   text-align: center;
 }
-#recTime { font-size: calc(var(--c) * 4.6); font-variant-numeric: tabular-nums; gap: calc(var(--c) * 2); }
-#recTime::before {
-  content: "";
-  width: calc(var(--c) * 2.4);
-  height: calc(var(--c) * 2.4);
-  border-radius: 50%;
-  background: var(--red);
+#tune, #banner {
+  left: calc(var(--c) * 4);
+  right: calc(var(--c) * 20);
+  gap: calc(var(--c) * 2.5);
+  background: #000;
+  font-size: calc(var(--c) * 3);
+  line-height: 1.25;
+  word-break: keep-all;
 }
+#tuneLabel { flex: none; min-width: calc(var(--c) * 15); color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+#ev { flex: 1; min-width: 0; height: calc(var(--c) * 9); accent-color: var(--accent); touch-action: none; }
+#bannerText {
+  flex: 1;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+#bannerGo {
+  flex: none;
+  padding: calc(var(--c) * 1.9) calc(var(--c) * 3);
+  border-radius: calc(var(--c) * 4);
+  background: var(--accent);
+  color: #000;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#bannerClose { flex: none; display: grid; place-items: center; width: calc(var(--c) * 8); height: calc(var(--c) * 8); }
+#bannerClose svg { width: 55%; height: 55%; }
 #toast {
+  z-index: 1;
   overflow: hidden;
   padding: 0 calc(var(--c) * 3);
   background: #000;
@@ -276,16 +382,22 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   place-items: center;
 }
 #btnShutter span {
+  display: grid;
+  place-items: center;
+  color: #000;
+  font-size: calc(var(--c) * 6);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   width: 100%;
   height: 100%;
   border-radius: 50%;
   background: #fff;
-  transition: transform .1s, border-radius .2s, width .2s, height .2s;
+  transition: transform .1s;
 }
 #btnShutter:active span { transform: scale(.9); }
-.video #btnShutter span { background: var(--red); }
-.recording #btnShutter span { width: 46%; height: 46%; border-radius: 18%; }
-.recording #btnMore { visibility: hidden; }
+
+/* 전면 카메라의 플래시: 찍는 동안 화면을 하얗게 밝힌다 */
+#screenLight { position: fixed; inset: 0; z-index: 3; background: #fff; }
 
 /* 설정 시트: 아래에서 올라오고, 닫으면 아무것도 남지 않는다 */
 #sheetBack { position: fixed; inset: 0; z-index: 4; }
@@ -320,7 +432,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   border-radius: calc(var(--u) * .5);
   background: rgba(255, 255, 255, .4);
 }
-#tools { display: grid; grid-template-columns: repeat(4, 1fr); }
+#tools { display: grid; grid-template-columns: repeat(4, 1fr); row-gap: calc(var(--u) * 2.5); }
 .tool { display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 1.2); }
 .tool i {
   position: relative;
@@ -378,9 +490,11 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 .compact #btnFlip { grid-area: 1 / 5; }
 .compact #zoom button { width: calc(var(--c) * 10); }
 .compact #btnMore { grid-area: 1 / 4; position: static; justify-self: center; }
-.compact #recTime { grid-area: 1 / 4; font-size: calc(var(--c) * 3.4); gap: calc(var(--c) * .8); }
-.compact #recTime::before { width: calc(var(--c) * 1.8); height: calc(var(--c) * 1.8); }
-.compact #toast { grid-area: 1 / 2; padding: 0 calc(var(--c) * 1); font-size: calc(var(--c) * 2.9); }
+.compact #toast { grid-area: 1 / 2 / 2 / 3; padding: 0 calc(var(--c) * 1); font-size: calc(var(--c) * 2.9); }
+/* 노출 막대와 배너가 나와 있는 동안 줌 칩은 자리를 비켜 준다 */
+.compact #tune, .compact #banner { grid-area: 1 / 2 / 2 / 3; inset: 0; flex-wrap: wrap; align-content: center; gap: calc(var(--c) * 1); font-size: calc(var(--c) * 2.6); }
+.compact #ev, .compact #bannerText { flex: 1 0 100%; }
+.compact.tuning #zoom, .compact.bannered #zoom { visibility: hidden; }
 
 /* 가로로 넓은 화면: 하단 바를 오른쪽으로 옮긴다 */
 .side #app { flex-direction: row; }
@@ -391,13 +505,27 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   width: calc(var(--c) * 28);
   padding: calc(var(--c) * 2) 0;
 }
-.side #strip { height: calc(var(--c) * 14); }
+.side #strip { position: static; height: calc(var(--c) * 14); }
 .side #btnMore { position: static; }
-.side #toast { padding: 0 calc(var(--c) * 1); font-size: calc(var(--c) * 2.8); }
+.side #toast { inset: calc(var(--c) * 2) 0 auto; height: calc(var(--c) * 14); padding: 0 calc(var(--c) * 1); font-size: calc(var(--c) * 2.8); }
+/* 전환 버튼과 셔터 사이의 빈 곳을 쓴다 */
+.side #tune, .side #banner { inset: auto 0 calc(50% + var(--c) * 2.5); height: calc(var(--c) * 13); flex-wrap: wrap; align-content: center; gap: calc(var(--c) * .6); font-size: calc(var(--c) * 2.5); padding: 0 calc(var(--c) * 1); }
+.side #ev { flex: 1 0 100%; height: calc(var(--c) * 7); }
+.side #bannerText { flex: 1 0 100%; text-align: center; }
+.side #bannerGo { padding: calc(var(--c) * 1.1) calc(var(--c) * 1.6); font-size: calc(var(--c) * 2.2); }
+.side #bannerClose { width: calc(var(--c) * 6); height: calc(var(--c) * 5.4); }
 .side #controls { flex: 1; flex-direction: column-reverse; padding: calc(var(--c) * 3) 0; }
 /* 줌 칩을 미리보기 오른쪽에 세운다(layout() 이 정함) */
 .zoom-side #middle { flex-direction: row; }
 .zoom-side #zoom { flex-direction: column; width: calc(var(--c) * 11); height: auto; }
+
+/* 눕혀 놓은 줌 눈금 자리는 좁으므로 숫자만 보인다 */
+.zoom-side #zoom.dialing::before { display: none; }
+
+/* 가로 화면은 낮으므로 시트를 넓게 펴서 한눈에 보이게 한다 */
+.side #sheet { max-width: calc(var(--u) * 150); }
+.side #tools { grid-template-columns: repeat(8, 1fr); }
+.side #switches { display: grid; grid-template-columns: 1fr 1fr; column-gap: calc(var(--u) * 6); }
 
 /* 보기 화면 */
 #viewer {

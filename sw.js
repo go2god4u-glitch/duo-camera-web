@@ -1,6 +1,6 @@
 // 파일을 고쳐 배포할 때마다 VERSION 을 올려야 새 버전이 설치된다.
 const PREFIX = 'duo-camera-';
-const VERSION = 'v7';
+const VERSION = 'v10';
 const CACHE = PREFIX + VERSION;
 const SHELL = [
   './',
@@ -8,6 +8,14 @@ const SHELL = [
   './app.js',
   './lib.js',
   './store.js',
+  './level.js',
+  './faces.js',
+  './face-worker.js',
+  './blazeface.js',
+  './scene.js',
+  './qr.js',
+  './qr-worker.js',
+  './models/blazeface.bin',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
