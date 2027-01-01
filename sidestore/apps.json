@@ -1,0 +1,40 @@
+{
+  "name": "듀오 카메라",
+  "identifier": "com.go2god4u.duocamera.source",
+  "subtitle": "듀오 카메라 자동 빌드",
+  "iconURL": "https://go2god4u-glitch.github.io/duo-camera-web/icons/icon-512.png",
+  "website": "https://go2god4u-glitch.github.io/duo-camera-web/",
+  "apps": [
+    {
+      "name": "듀오 카메라",
+      "bundleIdentifier": "com.go2god4u.duocamera",
+      "developerName": "go2god4u",
+      "subtitle": "보이는 그대로 찍히는 카메라",
+      "localizedDescription": "버튼이 미리보기를 가리지 않는 사진 전용 카메라입니다. 보이는 그대로 사진 앱에 저장합니다.",
+      "iconURL": "https://go2god4u-glitch.github.io/duo-camera-web/icons/icon-512.png",
+      "tintColor": "#FFD60A",
+      "category": "photo-video",
+      "versions": [
+        {
+          "version": "1.0.3",
+          "buildVersion": "3",
+          "date": "2027-01-01T04:02:19Z",
+          "localizedDescription": "자동 빌드 3",
+          "downloadURL": "https://github.com/go2god4u-glitch/duo-camera-web/releases/download/build-3/DuoCamera-unsigned.ipa",
+          "size": 489692,
+          "sha256": "e7fed1cde4d71a0a8eeefd8d1f2e9caa64e2a353bc394410f86c8fbd54364689",
+          "minOSVersion": "17.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSCameraUsageDescription": "사진을 찍기 위해 카메라를 사용합니다.",
+          "NSMicrophoneUsageDescription": "라이브 포토에 소리를 담기 위해 마이크를 사용합니다.",
+          "NSPhotoLibraryAddUsageDescription": "찍은 사진을 사진 앱에 저장합니다."
+        }
+      }
+    }
+  ],
+  "news": []
+}
