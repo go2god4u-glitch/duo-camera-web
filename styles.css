@@ -91,7 +91,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 #video.blink { animation: blink .18s; }
 @keyframes blink { 0%, 60% { opacity: 0; } 100% { opacity: 1; } }
 
-/* 황금비 격자. 선은 0.382 와 0.618 의 가로세로 네 개뿐이고 자리는 촬영 프레임의 비율로 정한다.
+/* 황금비 격자. 주 선(.major)은 0.382 와 0.618, 가는 보조선(.minor)은 0.236 과 0.764 이고 자리는 촬영 프레임의 비율로 정한다.
+   주 선 네 개끼리, 보조선 네 개끼리는 굵기와 밝기가 모두 같다.
    얇은 그라데이션 배경은 실제 아이폰에서 가로선이 희미해서, 가로와 세로를 같은 굵기의 요소로 그린다.
    어두운 테두리(::before)는 밝은 하늘에서도 선이 보이게 하고, 모든 선의 아래에 깔려 교차점을 끊지 않는다 */
 #grid {
@@ -100,18 +101,23 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   isolation: isolate;
   pointer-events: none;
 }
-#grid i { --at: .382; position: absolute; background: rgba(255, 255, 255, .95); }
+#grid i { position: absolute; background: rgba(255, 255, 255, var(--ink)); }
 #grid i::before {
   content: "";
   position: absolute;
   inset: -1px;
   z-index: -1;
-  background: rgba(0, 0, 0, .6);
+  background: rgba(0, 0, 0, var(--edge));
 }
-#grid .v { top: 0; bottom: 0; left: calc(100% * var(--at) - 1px); width: 2px; }
-#grid .h { left: 0; right: 0; top: calc(100% * var(--at) - 1px); height: 2px; }
-#grid .far { --at: .618; }
-/* 선이 만나는 네 점. 테두리가 선을 끊어야 점이 또렷하므로 선 위에 그린다 */
+#grid .major { --w: 2px; --ink: .95; --edge: .6; }
+#grid .minor { --w: 1px; --ink: .75; --edge: .5; }
+#grid .v { top: 0; bottom: 0; left: calc(100% * var(--at) - var(--w) / 2); width: var(--w); }
+#grid .h { left: 0; right: 0; top: calc(100% * var(--at) - var(--w) / 2); height: var(--w); }
+#grid .a { --at: .236; }
+#grid .b { --at: .382; }
+#grid .c { --at: .618; }
+#grid .d { --at: .764; }
+/* 주 선이 만나는 네 점. 테두리가 선을 끊어야 점이 또렷하므로 선 위에 그린다 */
 #grid .dot {
   --x: .382;
   --y: .382;
