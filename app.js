@@ -34,10 +34,9 @@ const DARK = 50; // 화면 평균 밝기(0~255)가 이보다 낮으면 어둡다
 const DARK_REST = 30_000; // 어두움 안내를 다시 띄우기까지의 시간(ms)
 // 단축어 앱에 "기본카메라"라는 이름으로 만들어 둔 단축어를 실행한다
 const STOCK_CAMERA = `shortcuts://run-shortcut?name=${encodeURIComponent('기본카메라')}`;
-const CONTROLS = 40; // 미리보기 아래 컨트롤(줌 칩 + 하단 바)의 전체 높이. styles.css 의 --c 단위
+const CONTROLS = 31.5; // 미리보기 아래 하단 바(+ 버튼 줄과 셔터 줄)의 전체 높이. styles.css 의 --c 단위
 const COMPACT = 19; // 모든 컨트롤을 한 줄로 합쳤을 때의 높이
-const COMPACT_LEFT = 58; // 그 한 줄에서 셔터 가운데의 왼쪽에 필요한 너비
-const COMPACT_RIGHT = 41; // 오른쪽에 필요한 너비
+const ROW = 96; // 셔터 줄(썸네일, 줌 칩 셋, 전환, 셔터. 한 줄로 합치면 + 버튼까지)에 필요한 너비
 
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent)
   || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -169,58 +168,41 @@ function aspect() {
   return isPortrait() ? 1 / r : r;
 }
 
-// 물리 화면의 가로 가운데를 앱 안의 x 좌표로 돌려준다. 앞면 화면은 오른쪽 띠를 시스템 상태 열이 써서
-// 앱이 물리 화면보다 좁다. 띠를 safe area 로 알려 주는 경우에는 앱 너비가 곧 물리 화면 너비다.
-const FRONT_CENTER = 352 / 577; // 실제 앞면 화면에서 잰 물리 가운데 / 앱 너비
-const OLD_PHONES = ['320x568', '375x667', '414x736']; // 앞면 화면과 비율이 비슷하지만 상태 열이 없다
-function screenCenter(W, H, insetRight) {
-  if (W > H || !(isIOS || matchMedia('(pointer: coarse)').matches)) return W / 2;
-  const short = Math.min(screen.width, screen.height);
-  const long = Math.max(screen.width, screen.height);
-  // 띠가 너무 넓으면 상태 열이 아니라 화면을 나눠 쓰는 것이다
-  if (short > W + 1) return W > short * 0.75 ? short / 2 : W / 2;
-  // 화면 크기도 앱 크기로만 알려 주면 잰 비율을 쓴다
-  const front = isIOS && !insetRight && long / short > 1.5 && long / short < 1.9 && !OLD_PHONES.includes(`${short}x${long}`);
-  return front && Math.abs(short - W) <= 1 ? W * FRONT_CENTER : W / 2;
-}
-
 function layout() {
   const W = $('app').clientWidth;
   const H = $('app').clientHeight;
   if (!W || !H) return;
   const u = Math.min(Math.min(W, H), Math.max(W, H) / 2) / 100;
   // 4:3 미리보기가 화면 너비를 꽉 채우도록, 세로가 모자라면 미리보기를 좁히지 않고 컨트롤을 줄인다.
-  // 15% 줄여도 모자라면 줌 칩, + 버튼, 셔터를 한 줄로 합친다
+  // 15% 줄여도 모자라면 + 버튼까지 셔터 줄 한 줄로 합친다
   const pad = getComputedStyle($('app'));
-  const padLeft = parseFloat(pad.paddingLeft);
-  const padRight = parseFloat(pad.paddingRight);
-  const innerW = W - padLeft - padRight;
+  const innerW = W - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
   const innerH = H - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom);
-  const shift = W > H ? 0 : screenCenter(W, H, padRight) - padLeft - innerW / 2;
+  const side = W > H;
   const room = innerH - innerW * RATIOS['4:3'];
-  const compact = W <= H && room < CONTROLS * u * 0.85;
+  const compact = !side && room < CONTROLS * u * 0.85;
   let c = u;
-  if (compact) c = clamp(Math.min(
-    room / COMPACT, (innerW / 2 + shift) / COMPACT_LEFT, (innerW / 2 - shift) / COMPACT_RIGHT,
-  ), u * 0.45, u);
-  else if (W <= H) c = clamp(room / CONTROLS, u * 0.85, u);
+  if (compact) c = clamp(room / COMPACT, u * 0.45, u);
+  else if (!side) c = clamp(room / CONTROLS, u * 0.85, u);
+  // 좁은 화면이나 좌우 safe area 에서도 셔터 줄의 버튼이 겹치거나 밖으로 나가지 않는다
+  if (!side) c = Math.min(c, innerW / ROW);
   root.style.setProperty('--u', `${u}px`);
   root.style.setProperty('--c', `${c}px`);
-  root.style.setProperty('--shift', `${shift}px`);
-  root.classList.toggle('side', W > H);
+  root.classList.toggle('side', side);
   root.classList.toggle('compact', compact);
-  if (compact !== ($('zoom').parentNode === $('bottom'))) {
-    if (compact) $('bottom').append($('zoom'));
-    else preview.after($('zoom'));
+  // 세로 화면의 줌 칩은 셔터 줄의 썸네일 옆, 가로 화면에서는 미리보기 아래나 옆
+  if (side !== ($('zoom').parentNode === $('middle'))) {
+    if (side) preview.after($('zoom'));
+    else $('btnThumb').after($('zoom'));
   }
 
   const mid = $('middle');
-  // 줌 칩 띠의 두께. 세로로 세워도 같다. 한 줄 배치에서는 하단 바 안에 있어 자리를 차지하지 않는다
-  const chips = compact ? 0 : Math.min($('zoom').offsetWidth, $('zoom').offsetHeight);
+  // 가로 화면에서 줌 칩 띠의 두께. 세로로 세워도 같다. 세로 화면에서는 하단 바 안에 있어 자리를 차지하지 않는다
+  const chips = side ? Math.min($('zoom').offsetWidth, $('zoom').offsetHeight) : 0;
   let box = fitBox(aspect(), mid.clientWidth, mid.clientHeight - chips);
   // 가로 화면에서는 줌 칩을 미리보기 오른쪽에 세우는 편이 더 크면 그렇게 한다
   const beside = fitBox(aspect(), mid.clientWidth - chips, mid.clientHeight);
-  const zoomSide = W > H && beside.w > box.w;
+  const zoomSide = side && beside.w > box.w;
   if (zoomSide) box = beside;
   root.classList.toggle('zoom-side', zoomSide);
   preview.style.width = `${box.w}px`;
@@ -228,7 +210,7 @@ function layout() {
   // 1:1 처럼 위아래로 잘리는 비율은 그만큼 내려 프레임 밖이 양쪽에 보이게 한다
   const vh = video.videoHeight;
   const full = vh ? box.h * vh / coverCrop(video.videoWidth, vh, aspect()).h : box.h;
-  const drop = settings.outside && W <= H ? Math.max(0, (Math.min(mid.clientHeight - chips, full) - box.h) / 2) : 0;
+  const drop = settings.outside && !side ? Math.max(0, (Math.min(mid.clientHeight - chips, full) - box.h) / 2) : 0;
   preview.style.marginTop = `${drop}px`;
   placeVideo();
 }
