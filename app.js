@@ -46,7 +46,7 @@ const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent)
 
 const SETTINGS_KEY = 'duo-camera-settings';
 const settings = {
-  ratio: '4:3', grid: false, level: true, faces: true, qr: true, mirrorSave: true, outside: true, autoSave: false,
+  ratio: '4:3', grid: true, level: true, faces: true, qr: true, mirrorSave: true, outside: true, autoSave: false,
   sound: true, darkHint: true, gameLevel: true,
 };
 try {
@@ -55,9 +55,11 @@ try {
 delete settings.autoShare; // 예전의 자동 공유. autoSave(촬영 후 바로 저장 창)로 바뀌었다
 delete settings.lockSound; // 예전의 수평 고정 소리. 진동으로 바뀌었다
 // v13 에서 바로 저장 창의 기본값이 끔으로 바뀌었다. 켜 둔 채 쓰던 사람도 한 번만 끄고, 그 뒤에 켠 것은 지킨다
-if (!(settings.rev >= 13)) {
-  settings.autoSave = false;
-  settings.rev = 13;
+// v14 에서 격자에 인물 표시가 들어가고 기본값이 켬으로 바뀌었다. 마찬가지로 한 번만 켜고, 그 뒤에 끈 것은 지킨다
+if (!(settings.rev >= 14)) {
+  if (!(settings.rev >= 13)) settings.autoSave = false;
+  settings.grid = true;
+  settings.rev = 14;
   saveSettings();
 }
 if (!Object.hasOwn(RATIOS, settings.ratio)) settings.ratio = '4:3';

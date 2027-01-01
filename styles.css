@@ -91,17 +91,66 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 #video.blink { animation: blink .18s; }
 @keyframes blink { 0%, 60% { opacity: 0; } 100% { opacity: 1; } }
 
+/* 격자. 6x6 으로 나누고 3분할 선만 조금 더 진하다. 인물 표시도 여기에 함께 넣고, 자리는 촬영 프레임의 비율로 정한다.
+   전신(.full)은 왼쪽, 상반신(.half)은 오른쪽에서 시작해 라벨이 서로 겹치지 않는다 */
 #grid {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  --line: rgba(255, 255, 255, .45);
+  --thin: linear-gradient(rgba(255, 255, 255, .2), rgba(255, 255, 255, .2));
+  --bold: linear-gradient(rgba(255, 255, 255, .42), rgba(255, 255, 255, .42));
   background:
-    linear-gradient(var(--line), var(--line)) 33.333% 0 / 1px 100% no-repeat,
-    linear-gradient(var(--line), var(--line)) 66.667% 0 / 1px 100% no-repeat,
-    linear-gradient(var(--line), var(--line)) 0 33.333% / 100% 1px no-repeat,
-    linear-gradient(var(--line), var(--line)) 0 66.667% / 100% 1px no-repeat;
+    var(--bold) 33.333% 0 / 1px 100% no-repeat,
+    var(--bold) 66.667% 0 / 1px 100% no-repeat,
+    var(--bold) 0 33.333% / 100% 1px no-repeat,
+    var(--bold) 0 66.667% / 100% 1px no-repeat,
+    var(--thin) 16.667% 0 / 1px 100% no-repeat,
+    var(--thin) 50% 0 / 1px 100% no-repeat,
+    var(--thin) 83.333% 0 / 1px 100% no-repeat,
+    var(--thin) 0 16.667% / 100% 1px no-repeat,
+    var(--thin) 0 50% / 100% 1px no-repeat,
+    var(--thin) 0 83.333% / 100% 1px no-repeat;
 }
+#grid i {
+  position: absolute;
+  top: calc((100% - 1px) * var(--at));
+  width: 66.667%;
+  height: 1px;
+  background: rgba(var(--tint), .6);
+}
+#grid .full { --tint: 130, 220, 255; left: 0; }
+#grid .half { --tint: 255, 180, 205; right: 0; }
+#grid .head { --at: .16667; }
+#grid .feet { top: auto; bottom: 0; width: 100%; height: 2px; }
+#grid .top { --at: .125; }
+#grid .eyes { --at: .33333; }
+/* 발이 아래 끝, 머리 위가 1/6 이면 키는 프레임의 5/6 이고 머리는 그 1/7.5 이다 */
+#grid .zone {
+  top: 16.667%;
+  left: 50%;
+  width: auto;
+  height: 11.111%;
+  aspect-ratio: 3 / 4;
+  transform: translateX(-50%);
+  border: 1px solid rgba(var(--tint), .5);
+  border-radius: 50%;
+  background: rgba(var(--tint), .08);
+}
+#grid b {
+  position: absolute;
+  bottom: 100%;
+  padding: 0 .4em .1em;
+  color: rgb(var(--tint));
+  font-size: max(9px, calc(var(--u) * 2.3));
+  font-style: normal;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-shadow: 0 0 2px rgba(0, 0, 0, .9);
+  opacity: .8;
+}
+#grid .full b { left: 0; }
+#grid .half b { right: 0; }
 #focusRing {
   position: absolute;
   width: calc(var(--u) * 17);
