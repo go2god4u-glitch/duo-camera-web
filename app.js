@@ -17,6 +17,7 @@ const MAX_ZOOM = 10;
 const DIGITAL_MAX = 5;
 const KEEP_SHARED = 20; // 이미 저장(공유)한 항목은 최근 것만 남긴다
 const SHARE_BATCH = 30;
+const CONTROLS = 40; // 미리보기 아래 컨트롤(줌 칩 + 하단 바)의 전체 높이. styles.css 의 --c 단위
 
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent)
   || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -62,7 +63,7 @@ let rec = null;
 
 let toastTimer = 0;
 const HINT = $('vHint').textContent;
-// 보기 화면이 상단 바를 덮으므로 그때는 아래 안내 줄에도 같은 문구를 보인다
+// 안내는 모드 줄 자리에 나온다. 보기 화면이 그 위를 덮으므로 그쪽 안내 줄에도 같은 문구를 보인다
 function toast(text, ms = 3500) {
   $('toast').textContent = $('vHint').textContent = text;
   $('toast').classList.add('show');
@@ -136,7 +137,14 @@ function layout() {
   const W = $('app').clientWidth;
   const H = $('app').clientHeight;
   if (!W || !H) return;
-  root.style.setProperty('--u', `${Math.min(Math.min(W, H), Math.max(W, H) / 2) / 100}px`);
+  const u = Math.min(Math.min(W, H), Math.max(W, H) / 2) / 100;
+  // 4:3 미리보기가 화면 너비를 꽉 채우도록, 세로가 모자라면 컨트롤을 15% 까지 줄인다
+  const pad = getComputedStyle($('app'));
+  const innerW = W - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight);
+  const innerH = H - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom);
+  const c = W > H ? u : clamp((innerH - innerW * RATIOS['4:3']) / CONTROLS, u * 0.85, u);
+  root.style.setProperty('--u', `${u}px`);
+  root.style.setProperty('--c', `${c}px`);
   root.classList.toggle('side', W > H);
 
   const mid = $('middle');
@@ -163,13 +171,20 @@ function render() {
   root.classList.toggle('video', mode === 'video');
   root.classList.toggle('recording', !!rec);
 
-  $('btnFlash').hidden = !caps.torch;
-  setLabel('btnFlash', { off: '플래시 끔', shot: '플래시 켬', torch: '손전등' }[flash], flash !== 'off');
-  setLabel('btnGrid', '격자', settings.grid, `격자 ${settings.grid ? '켜짐' : '꺼짐'}`);
-  setLabel('btnMirror', settings.mirrorSave ? '거울 저장' : '원본 저장', settings.mirrorSave,
+  const onOff = (on) => (on ? '켜짐' : '꺼짐');
+  $('btnFlash').disabled = !caps.torch;
+  const flashName = { off: '플래시', shot: '플래시 켬', torch: '손전등' }[flash];
+  const lit = !!caps.torch && flash !== 'off';
+  setLabel('btnFlash', flashName, lit, caps.torch ? `${flashName}${lit ? '' : ' 꺼짐'}` : '플래시, 이 카메라에서는 쓸 수 없음');
+  setLabel('btnGrid', '격자', settings.grid, `격자 ${onOff(settings.grid)}`);
+  setLabel('btnRatio', '비율', settings.ratio !== '4:3', `사진 비율 ${settings.ratio}`);
+  setLabel('btnMirror', '거울 저장', settings.mirrorSave,
     settings.mirrorSave ? '전면 사진을 거울처럼 저장' : '전면 사진을 원래 방향으로 저장');
-  setLabel('btnAuto', '자동 공유', settings.autoShare, `촬영 후 공유 창 자동 열기 ${settings.autoShare ? '켜짐' : '꺼짐'}`);
+  setLabel('btnAuto', '자동 공유', settings.autoShare, `촬영 후 공유 창 자동 열기 ${onOff(settings.autoShare)}`);
   $('btnRatio').querySelector('b').textContent = settings.ratio;
+  // 시트를 닫아도 플래시가 켜진 것은 알 수 있게 한다
+  $('btnMore').classList.toggle('on', lit);
+  $('btnMore').setAttribute('aria-label', lit ? `카메라 설정, ${flashName}` : '카메라 설정');
   $('grid').hidden = !settings.grid;
 
   for (const b of $('modes').children) {
@@ -449,7 +464,7 @@ function renderZoom() {
     const b = box.children[i];
     const shown = i === active ? Math.round(zoom * 10) / 10 : l;
     b.dataset.zoom = l;
-    b.textContent = `${shown}x`;
+    b.textContent = `${String(shown).replace(/^0/, '')}${i === active ? 'x' : ''}`; // 기본 카메라처럼 .5 1x 2
     b.setAttribute('aria-label', `${shown}배 줌`);
     b.setAttribute('aria-pressed', i === active);
     b.classList.toggle('on', i === active);
@@ -1040,6 +1055,41 @@ toggle('btnRatio', () => {
   const names = Object.keys(RATIOS);
   settings.ratio = names[(names.indexOf(settings.ratio) + 1) % names.length];
 });
+
+/* ---------- 설정 시트 ---------- */
+
+function showSheet(open) {
+  $('sheet').classList.toggle('open', open);
+  $('sheetBack').hidden = !open;
+  $('app').inert = open;
+  $('btnMore').setAttribute('aria-expanded', open);
+  (open ? $('sheet') : $('btnMore')).focus({ preventScroll: true });
+}
+$('btnMore').addEventListener('click', () => { if (!rec) showSheet(true); });
+$('sheetBack').addEventListener('click', () => showSheet(false));
+$('sheetClose').addEventListener('click', () => showSheet(false));
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && $('sheet').classList.contains('open')) showSheet(false);
+});
+
+// 아래로 쓸어내리면 닫는다. 쓸어내리기가 버튼 위에서 끝나도 그 버튼은 눌리지 않는다
+let dragFrom = null;
+let dragged = false;
+$('sheet').addEventListener('pointerdown', (e) => {
+  dragFrom = e.clientY;
+  dragged = false;
+});
+$('sheet').addEventListener('pointermove', (e) => {
+  if (dragFrom === null || e.clientY - dragFrom < $('sheet').offsetHeight * 0.12) return;
+  dragFrom = null;
+  dragged = true;
+  showSheet(false);
+});
+for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => { dragFrom = null; });
+$('sheet').addEventListener('click', (e) => {
+  if (dragged) e.stopPropagation();
+  dragged = false;
+}, true);
 
 /* ---------- 시작과 복귀 ---------- */
 

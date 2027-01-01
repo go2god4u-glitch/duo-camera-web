@@ -1,6 +1,9 @@
-/* --u: 화면 크기에서 계산한 기준 단위(app.js 의 layout 이 갱신). 모든 크기는 --u 의 배수다. */
+/* --u: 화면 크기에서 계산한 기준 단위(app.js 의 layout 이 갱신). 모든 크기는 --u 의 배수다.
+   --c: 미리보기 아래 컨트롤의 단위. 보통 --u 와 같고, 세로가 모자라면 미리보기를 위해 조금 줄어든다. */
 :root {
   --u: min(1vmin, .5vmax);
+  --c: var(--u);
+  --glass: rgba(120, 120, 128, .28);
   --accent: #ffcc00;
   --red: #ff453a;
   --st: env(safe-area-inset-top, 0px);
@@ -54,60 +57,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   padding: var(--st) var(--sr) var(--sb) var(--sl);
 }
 
-/* 상단 바 */
-#topbar {
-  position: relative;
-  flex: none;
-  display: flex;
-  justify-content: space-around;
-  align-items: center;
-  height: calc(var(--u) * 14);
-  padding: 0 calc(var(--u) * 2);
-}
-.tool {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: calc(var(--u) * .6);
-  min-width: calc(var(--u) * 16);
-  height: calc(var(--u) * 13);
-}
-.tool svg, .tool b { height: calc(var(--u) * 6); line-height: calc(var(--u) * 6); }
-.tool svg { width: calc(var(--u) * 6); }
-.tool b { font-size: calc(var(--u) * 4.4); }
-.tool span { font-size: calc(var(--u) * 2.7); white-space: nowrap; }
-.tool.on { color: var(--accent); }
-
-#recTime, #toast {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  background: #000;
-}
-#recTime { font-size: calc(var(--u) * 5.4); font-variant-numeric: tabular-nums; gap: calc(var(--u) * 2); }
-#recTime::before {
-  content: "";
-  width: calc(var(--u) * 2.6);
-  height: calc(var(--u) * 2.6);
-  border-radius: 50%;
-  background: var(--red);
-}
-#toast {
-  padding: 0 calc(var(--u) * 4);
-  font-size: calc(var(--u) * 3.7);
-  line-height: 1.35;
-  word-break: keep-all;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity .2s;
-}
-#toast.show { opacity: 1; }
-
-/* 미리보기: 크기는 layout() 이 정하고, 줌 칩은 바로 아래(가로 화면에서는 오른쪽일 수도 있음)에 붙는다 */
+/* 미리보기: 크기는 layout() 이 정하고 위쪽 safe area 에 붙는다. 줌 칩은 하단 바 바로 위에 고정되어
+   비율을 바꿔도 움직이지 않는다(가로 화면에서는 미리보기 오른쪽일 수도 있음) */
 #middle {
   position: relative;
   flex: 1 1 0;
@@ -117,7 +68,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
 }
 #preview {
   position: relative;
@@ -170,19 +121,32 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   display: flex;
   justify-content: center;
   align-items: center;
-  gap: calc(var(--u) * 2.5);
-  height: calc(var(--u) * 13);
+  gap: calc(var(--c) * 1);
+  height: calc(var(--c) * 10.5);
 }
+/* 누르는 영역은 버튼 전체, 보이는 원은 그보다 작다 */
 #zoom button {
-  width: calc(var(--u) * 11);
-  height: calc(var(--u) * 11);
-  border-radius: 50%;
-  background: #1c1c1e;
-  font-size: calc(var(--u) * 3.3);
+  position: relative;
+  z-index: 0;
+  width: calc(var(--c) * 11);
+  height: calc(var(--c) * 10.5);
+  font-size: calc(var(--c) * 2.9);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-#zoom button.on { color: var(--accent); background: #2c2c2e; }
+#zoom button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: calc(var(--c) * 7.4);
+  height: calc(var(--c) * 7.4);
+  margin: auto;
+  border-radius: 50%;
+  background: var(--glass);
+}
+#zoom button.on { color: var(--accent); font-size: calc(var(--c) * 3.3); }
+#zoom button.on::before { width: calc(var(--c) * 9.2); height: calc(var(--c) * 9.2); }
 
 #panel {
   position: absolute;
@@ -211,29 +175,81 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   font-weight: 700;
 }
 
-/* 하단 바 */
-#bottom { flex: none; padding-bottom: calc(var(--u) * 3); }
-#modes { display: flex; justify-content: center; gap: calc(var(--u) * 4); }
+/* 하단 바: 높이를 바꾸면 app.js 의 CONTROLS 도 맞춘다 */
+#bottom { flex: none; padding-bottom: calc(var(--c) * 1.5); }
+#strip {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: calc(var(--c) * 9.5);
+}
+#modes { display: flex; padding: calc(var(--c) * .5); border-radius: calc(var(--c) * 5); background: rgba(120, 120, 128, .18); }
 #modes button {
-  padding: calc(var(--u) * 2.5) calc(var(--u) * 4);
-  font-size: calc(var(--u) * 3.6);
+  height: calc(var(--c) * 8.5);
+  padding: 0 calc(var(--c) * 4.5);
+  border-radius: calc(var(--c) * 4.25);
+  font-size: calc(var(--c) * 3.2);
   font-weight: 600;
   letter-spacing: .04em;
 }
-#modes button.on { color: var(--accent); }
+#modes button.on { color: var(--accent); background: var(--glass); }
+#btnMore {
+  position: absolute;
+  right: calc(var(--c) * 8.75);
+  width: calc(var(--c) * 9.5);
+  height: calc(var(--c) * 9.5);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--glass);
+}
+#btnMore svg { width: 54%; height: 54%; }
+#btnMore.on { color: var(--accent); }
+
+/* 녹화 시간과 안내 문구는 모드 줄 자리에 나온다. 미리보기를 가리지 않는다 */
+#recTime, #toast {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+#recTime { font-size: calc(var(--c) * 4.6); font-variant-numeric: tabular-nums; gap: calc(var(--c) * 2); }
+#recTime::before {
+  content: "";
+  width: calc(var(--c) * 2.4);
+  height: calc(var(--c) * 2.4);
+  border-radius: 50%;
+  background: var(--red);
+}
+#toast {
+  overflow: hidden;
+  padding: 0 calc(var(--c) * 3);
+  background: #000;
+  font-size: calc(var(--c) * 3.3);
+  line-height: 1.35;
+  word-break: keep-all;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .2s;
+}
+#toast.show { opacity: 1; }
+
 #controls {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: calc(var(--u) * 1.5) calc(var(--u) * 8);
+  padding: calc(var(--c) * 1) calc(var(--c) * 7) 0;
 }
 #btnThumb, #btnFlip {
   position: relative;
-  width: calc(var(--u) * 14);
-  height: calc(var(--u) * 14);
-  background: #1c1c1e;
+  width: calc(var(--c) * 13);
+  height: calc(var(--c) * 13);
+  border-radius: 50%;
+  background: var(--glass);
 }
-#btnThumb { border-radius: calc(var(--u) * 2.5); }
 #btnThumb img {
   display: block;
   width: 100%;
@@ -244,8 +260,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 }
 #badge {
   position: absolute;
-  top: calc(var(--u) * -2);
-  right: calc(var(--u) * -2);
+  top: calc(var(--u) * -1);
+  right: calc(var(--u) * -1);
   min-width: calc(var(--u) * 5.4);
   padding: 0 calc(var(--u) * 1.2);
   border-radius: calc(var(--u) * 2.7);
@@ -253,13 +269,13 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   color: #000;
   font: 700 calc(var(--u) * 3.2)/calc(var(--u) * 5.4) -apple-system, sans-serif;
 }
-#btnFlip { border-radius: 50%; display: grid; place-items: center; }
+#btnFlip { display: grid; place-items: center; }
 #btnFlip svg { width: 52%; height: 52%; }
 #btnShutter {
-  width: calc(var(--u) * 20);
-  height: calc(var(--u) * 20);
-  padding: calc(var(--u) * 1.1);
-  border: calc(var(--u) * 1.1) solid #fff;
+  width: calc(var(--c) * 17.5);
+  height: calc(var(--c) * 17.5);
+  padding: calc(var(--c) * .7);
+  border: calc(var(--c) * .9) solid #fff;
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -274,30 +290,77 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 #btnShutter:active span { transform: scale(.9); }
 .video #btnShutter span { background: var(--red); }
 .recording #btnShutter span { width: 46%; height: 46%; border-radius: 18%; }
-.recording #modes { visibility: hidden; }
+.recording #modes, .recording #btnMore { visibility: hidden; }
 
-/* 가로로 넓은 화면: 바를 좌우로 옮긴다 */
-.side #app { flex-direction: row; }
-.side #topbar {
-  flex-direction: column;
-  width: calc(var(--u) * 18);
-  height: auto;
-  padding: calc(var(--u) * 2) 0;
+/* 설정 시트: 아래에서 올라오고, 닫으면 아무것도 남지 않는다 */
+#sheetBack { position: fixed; inset: 0; z-index: 4; }
+#sheet {
+  position: fixed;
+  z-index: 5;
+  left: calc(var(--sl) + var(--u) * 3);
+  right: calc(var(--sr) + var(--u) * 3);
+  bottom: max(var(--sb), calc(var(--u) * 1.5));
+  max-width: calc(var(--u) * 94);
+  margin: 0 auto;
+  padding: 0 calc(var(--u) * 5) calc(var(--u) * 4);
+  border: 1px solid rgba(255, 255, 255, .16);
+  border-radius: calc(var(--u) * 9);
+  background: rgba(36, 36, 38, .78);
+  -webkit-backdrop-filter: blur(24px) saturate(1.5);
+  backdrop-filter: blur(24px) saturate(1.5);
+  outline: none;
+  touch-action: none;
+  visibility: hidden;
+  transform: translateY(calc(100% + var(--sb) + var(--u) * 3));
+  transition: transform .28s cubic-bezier(.3, .9, .3, 1), visibility 0s .28s;
 }
-.side #toast { padding: calc(var(--u) * 1); }
-.side #recTime { flex-direction: column; font-size: calc(var(--u) * 4.4); }
+#sheet.open { visibility: visible; transform: none; transition-delay: 0s; }
+#sheetClose { display: block; width: 100%; height: calc(var(--u) * 7); }
+#sheetClose::before {
+  content: "";
+  display: block;
+  width: calc(var(--u) * 8);
+  height: calc(var(--u) * .9);
+  margin: 0 auto calc(var(--u) * 2);
+  border-radius: calc(var(--u) * .5);
+  background: rgba(255, 255, 255, .4);
+}
+#tools { display: grid; grid-template-columns: repeat(3, 1fr); row-gap: calc(var(--u) * 2.5); }
+.tool { display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 1.2); }
+.tool i {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: calc(var(--u) * 13);
+  height: calc(var(--u) * 13);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, .42);
+  font-style: normal;
+}
+.tool:active i { background: rgba(0, 0, 0, .7); }
+.tool svg { width: calc(var(--u) * 6.4); height: calc(var(--u) * 6.4); }
+.tool b { position: absolute; font-size: calc(var(--u) * 2.5); }
+.tool span { font-size: calc(var(--u) * 3.1); line-height: calc(var(--u) * 4); white-space: nowrap; }
+.tool.on i { color: var(--accent); }
+.tool.on .slash { display: none; }
+
+/* 가로로 넓은 화면: 하단 바를 오른쪽으로 옮긴다 */
+.side #app { flex-direction: row; }
+.side #middle { justify-content: center; }
 .side #bottom {
   display: flex;
   flex-direction: column;
-  width: calc(var(--u) * 28);
-  padding: calc(var(--u) * 2) 0;
+  width: calc(var(--c) * 28);
+  padding: calc(var(--c) * 2) 0;
 }
-.side #modes { flex-direction: column; gap: 0; }
-.side #modes button { padding: calc(var(--u) * 2.2) 0; }
-.side #controls { flex: 1; flex-direction: column-reverse; padding: calc(var(--u) * 3) 0; }
+.side #strip { flex-direction: column; gap: calc(var(--c) * 1.5); height: auto; }
+.side #modes { flex-direction: column; border-radius: calc(var(--c) * 4.75); }
+.side #btnMore { position: static; }
+.side #toast { padding: 0 calc(var(--c) * 1); font-size: calc(var(--c) * 2.8); }
+.side #controls { flex: 1; flex-direction: column-reverse; padding: calc(var(--c) * 3) 0; }
 /* 줌 칩을 미리보기 오른쪽에 세운다(layout() 이 정함) */
 .zoom-side #middle { flex-direction: row; }
-.zoom-side #zoom { flex-direction: column; width: calc(var(--u) * 13); height: auto; }
+.zoom-side #zoom { flex-direction: column; width: calc(var(--c) * 11); height: auto; }
 
 /* 보기 화면 */
 #viewer {
