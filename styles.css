@@ -1,8 +1,9 @@
 /* --u: 화면 크기에서 계산한 기준 단위(app.js 의 layout 이 갱신). 모든 크기는 --u 의 배수다.
-   --c: 미리보기 아래 컨트롤의 단위. 보통 --u 와 같고, 세로가 모자라면 미리보기를 위해 조금 줄어든다. */
+   --w: 컨트롤 줄의 버튼 한 칸, --s: 안내의 글자 단위. 세로 화면에서는 app.js 의 placeControls 가 하단 영역의 모든 자리를 px 로 정한다. */
 :root {
   --u: min(1vmin, .5vmax);
-  --c: var(--u);
+  --w: calc(var(--u) * 13);
+  --s: calc(var(--u) * .82);
   --glass: rgba(120, 120, 128, .28);
   --accent: #ffcc00;
   --red: #ff453a;
@@ -62,8 +63,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 #stage { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 #shade { position: absolute; box-shadow: 0 0 0 200vmax rgba(0, 0, 0, .62); }
 
-/* 미리보기: 카메라 화면 위의 투명한 촬영 프레임. 크기는 layout() 이 정하고 위쪽 safe area 에 붙는다. 컨트롤은 모두 하단 바에 있어
-   비율을 바꿔도 움직이지 않는다(가로 화면에서만 줌 칩이 미리보기 아래나 오른쪽에 온다) */
+/* 미리보기: 카메라 화면 위의 투명한 촬영 프레임. 크기는 layout() 이 정하고 위쪽 safe area 에 붙는다. 컨트롤은 모두 하단 영역에 있어
+   미리보기를 가리지 않는다(가로 화면에서만 줌 칩이 미리보기 아래나 오른쪽에 온다) */
 #middle {
   position: relative;
   flex: 1 1 0;
@@ -337,26 +338,21 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   #level.on .scope, #level.on .dot, #level.on .scope::after, #level.on[data-hud] .pitch { animation: none; }
 }
 
-/* 줌 칩. 세로 화면에서는 셔터 줄의 썸네일 옆에 왼쪽부터 놓이고, 전환 버튼 앞까지 남는 자리는 줌 눈금이 쓴다.
-   셔터 줄의 칩 너비 --cw 는 placeShutter 가 정한다(v22 부터 9.5). 셔터 쪽(오른쪽) 여백이 조금 더 넓다.
-   가로 화면에서는 layout() 이 미리보기 아래로 옮긴다 */
+/* 줌 칩. 세로 화면에서는 컨트롤 줄의 썸네일과 전환 사이에 놓이고, 가로 화면에서는 layout() 이 미리보기 아래로 옮긴다 */
 #zoom {
   position: relative;
-  flex: 1 1 0;
-  min-width: 0;
+  flex: none;
   display: flex;
   align-items: center;
-  height: calc(var(--c) * 17.5);
-  margin: 0 calc(var(--c) * 2) 0 calc(var(--c) * 1);
   touch-action: none;
 }
 /* 누르는 영역은 버튼 전체, 보이는 원은 그보다 작다 */
 #zoom button {
   position: relative;
   z-index: 0;
-  width: calc(var(--c) * var(--cw, 11));
-  height: calc(var(--c) * 10.5);
-  font-size: calc(var(--c) * 2.9);
+  width: var(--w);
+  height: var(--rh);
+  font-size: calc(var(--w) * .31);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -365,26 +361,23 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   position: absolute;
   inset: 0;
   z-index: -1;
-  width: calc(var(--c) * 7.4);
-  height: calc(var(--c) * 7.4);
+  width: calc(var(--w) * .76);
+  height: calc(var(--w) * .76);
   margin: auto;
   border-radius: 50%;
   background: var(--glass);
 }
-#zoom button.on { color: var(--accent); font-size: calc(var(--c) * 3.3); }
-#zoom button.on::before { width: calc(var(--c) * 9.2); height: calc(var(--c) * 9.2); }
+#zoom button.on { color: var(--accent); font-size: calc(var(--w) * .34); }
+#zoom button.on::before { width: calc(var(--w) * .92); height: calc(var(--w) * .92); }
 
-/* 칩을 누른 채 밀면 나오는 줌 눈금. 칩이 왼쪽에 몰려 있어도 줌 자리의 가운데에 지금 배율이 보인다 */
+/* 칩을 누른 채 밀면 나오는 줌 눈금. 줌 칩 자리 안에만 그려 옆 버튼과 겹치지 않는다 */
 #zoom.dialing button { visibility: hidden; }
-/* --dl --dr: 셔터가 줌 칩 사이에 놓였을 때 눈금이 셔터를 피해 넓은 쪽에 놓이도록 비우는 너비(placeShutter) */
-#zoom.dialing::before, #zoom.dialing::after { position: absolute; left: var(--dl, 0px); right: var(--dr, 0px); pointer-events: none; }
+#zoom.dialing::before, #zoom.dialing::after { position: absolute; left: 0; right: 0; pointer-events: none; }
 #zoom.dialing::before {
   content: "";
-  width: min(100% - var(--dl, 0px) - var(--dr, 0px), calc(var(--c) * 50));
-  height: calc(var(--c) * 3);
-  bottom: calc(50% - var(--c) * 5.25);
-  margin: 0 auto;
-  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, .7) 0 1px, transparent 1px calc(var(--c) * 2.2)) var(--turn, 0) 0;
+  height: calc(var(--w) * .2);
+  bottom: 0;
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, .7) 0 1px, transparent 1px calc(var(--w) * .23)) var(--turn, 0) 0;
   -webkit-mask: linear-gradient(90deg, transparent, #000 30% 70%, transparent);
   mask: linear-gradient(90deg, transparent, #000 30% 70%, transparent);
 }
@@ -395,7 +388,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   display: grid;
   place-items: center;
   color: var(--accent);
-  font-size: calc(var(--c) * 4);
+  font-size: calc(var(--w) * .42);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -427,32 +420,20 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   font-weight: 700;
 }
 
-/* 하단 바: 위는 안내 줄, 아래는 셔터 줄. 높이를 바꾸면 app.js 의 CONTROLS 도 맞춘다 */
-#bottom { position: relative; flex: none; padding-bottom: calc(var(--c) * 1.5); }
+/* 하단 영역(v25): 왼쪽 위에 컨트롤 줄, 오른쪽에 위아래를 꽉 채우는 셔터, 남는 곳에 안내 자리.
+   자리와 크기는 app.js 의 placeControls 가 정한다 */
+#bottom { position: relative; flex: none; height: var(--bh); }
 #strip {
-  position: relative;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  height: calc(var(--c) * 9.5);
+  position: absolute;
+  z-index: 2;
+  left: var(--tl);
+  top: var(--tt);
+  width: var(--tw);
+  height: var(--th);
+  pointer-events: none;
 }
-/* 설정 버튼(톱니바퀴, v22)은 셔터를 누르다 잘못 누르지 않도록 셔터 줄의 맨 왼쪽 끝에 고정한다.
-   셔터를 왼쪽으로 옮겨도 설정 버튼과는 항상 간격을 둔다(placeShutter) */
-#btnMore {
-  flex: none;
-  order: -2;
-  margin-right: calc(var(--c) * 1);
-  width: calc(var(--c) * 9.5);
-  height: calc(var(--c) * 9.5);
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: var(--glass);
-}
-#btnMore svg { width: 60%; height: 60%; stroke-width: 1.7; }
-#btnMore.on { color: var(--accent); }
 
-/* 안내 문구, 노출 막대, 배너는 셔터 줄 위의 안내 줄에 나온다. 미리보기를 가리지 않는다 */
+/* 안내 문구, 노출 막대, 배너는 안내 자리(#strip)에 나온다. 셔터와 다른 버튼, 미리보기를 가리지 않는다 */
 #toast, #tune, #banner {
   position: absolute;
   inset: 0;
@@ -462,16 +443,15 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   text-align: center;
 }
 #tune, #banner {
-  left: calc(var(--c) * 4);
-  right: calc(var(--c) * 4);
-  gap: calc(var(--c) * 2.5);
+  gap: calc(var(--s) * 2.5);
+  pointer-events: auto;
   background: #000;
-  font-size: calc(var(--c) * 3);
+  font-size: calc(var(--s) * 3);
   line-height: 1.25;
   word-break: keep-all;
 }
-#tuneLabel { flex: none; min-width: calc(var(--c) * 15); color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
-#ev { flex: 1; min-width: 0; height: calc(var(--c) * 9); accent-color: var(--accent); touch-action: none; }
+#tuneLabel { flex: none; min-width: calc(var(--s) * 15); color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+#ev { flex: 1; min-width: 0; height: calc(var(--s) * 9); accent-color: var(--accent); touch-action: none; }
 #bannerText {
   flex: 1;
   display: -webkit-box;
@@ -483,8 +463,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 }
 #bannerGo {
   flex: none;
-  padding: calc(var(--c) * 1.9) calc(var(--c) * 3);
-  border-radius: calc(var(--c) * 4);
+  padding: calc(var(--s) * 1.9) calc(var(--s) * 3);
+  border-radius: calc(var(--s) * 4);
   background: var(--accent);
   color: #000;
   font-weight: 700;
@@ -492,14 +472,14 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   white-space: nowrap;
   cursor: pointer;
 }
-#bannerClose { flex: none; display: grid; place-items: center; width: calc(var(--c) * 8); height: calc(var(--c) * 8); }
+#bannerClose { flex: none; display: grid; place-items: center; width: calc(var(--s) * 8); height: calc(var(--s) * 8); }
 #bannerClose svg { width: 55%; height: 55%; }
 #toast {
   z-index: 1;
   overflow: hidden;
-  padding: 0 calc(var(--c) * 3);
+  padding: 0 calc(var(--s) * 3);
   background: #000;
-  font-size: calc(var(--c) * 3.3);
+  font-size: calc(var(--s) * 3.3);
   line-height: 1.35;
   word-break: keep-all;
   opacity: 0;
@@ -508,37 +488,43 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 }
 #toast.show { opacity: 1; }
 
-/* 셔터 줄: 기본은 왼쪽부터 설정, 썸네일, 줌 칩, 셔터, 전환(v22). 셔터는 가운데보다 조금 오른쪽, 전환이 맨 오른쪽이다.
-   셔터는 길게 눌러 옮길 수 있고, 자리(--so 순서, --sml --smr 여백)는 app.js 의 placeShutter 가 정한다.
-   너비를 바꾸면 app.js 의 ROW 와 placeShutter 도 맞춘다 */
+/* 컨트롤 줄: 왼쪽부터 설정(맨 왼쪽), 썸네일, 줌 칩, 전환. 셔터의 누르는 영역보다 위에 있어 줄 안을 눌러도 찍히지 않는다.
+   누르는 영역은 한 칸 전체, 보이는 원은 그보다 조금 작다 */
 #controls {
+  position: absolute;
+  z-index: 1;
+  left: var(--rl);
+  top: var(--rt);
+  height: var(--rh);
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: calc(var(--c) * 3) calc(var(--c) * 4) 0 calc(var(--c) * 3);
 }
-#btnThumb { order: 0; flex: none; }
-#zoom { order: 2; }
-#btnFlip { order: 4; }
-#btnThumb, #btnFlip {
+#btnMore, #btnThumb, #btnFlip {
   position: relative;
-  width: calc(var(--c) * 13);
-  height: calc(var(--c) * 13);
+  z-index: 0;
+  flex: none;
+  width: var(--w);
+  height: var(--rh);
+  display: grid;
+  place-items: center;
+}
+#btnMore::before, #btnThumb::before, #btnFlip::before, #btnThumb img {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: calc(var(--w) * .88);
+  height: calc(var(--w) * .88);
   border-radius: 50%;
-  background: var(--glass);
 }
-#btnThumb img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  border-radius: inherit;
-  pointer-events: none;
-}
+#btnMore::before, #btnThumb::before, #btnFlip::before { z-index: -1; background: var(--glass); }
+#btnMore svg, #btnThumb svg, #btnFlip svg { width: calc(var(--w) * .5); height: calc(var(--w) * .5); }
+#btnMore svg { stroke-width: 1.7; }
+#btnMore.on { color: var(--accent); }
+#btnThumb img { object-fit: cover; pointer-events: none; }
 #badge {
   position: absolute;
-  top: calc(var(--u) * -1);
-  right: calc(var(--u) * -1);
+  top: 0;
+  right: 0;
   min-width: calc(var(--u) * 5.4);
   padding: 0 calc(var(--u) * 1.2);
   border-radius: calc(var(--u) * 2.7);
@@ -547,26 +533,29 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   font: 700 calc(var(--u) * 3.2)/calc(var(--u) * 5.4) -apple-system, sans-serif;
 }
 #badge.full { background: var(--red); color: #fff; } /* 저장 공간이 거의 참 */
-#btnFlip, #btnThumb:has(svg:not([hidden])) { display: grid; place-items: center; }
-#btnFlip svg, #btnThumb svg { width: 52%; height: 52%; }
+/* 셔터: 길게 눌러 좌우로 옮길 수 있다 */
 #btnShutter {
-  width: calc(var(--c) * 17.5);
-  height: calc(var(--c) * 17.5);
-  flex: none;
-  order: var(--so, 3);
-  margin: 0 var(--smr, calc(var(--c) * 3)) 0 var(--sml, calc(var(--c) * 3));
-  padding: calc(var(--c) * .7);
+  position: absolute;
+  left: var(--sx);
+  top: var(--sy);
+  width: var(--d);
+  height: var(--d);
+  padding: calc(var(--d) * .028);
   touch-action: none;
-  border: calc(var(--c) * .9) solid #fff;
+  border: calc(var(--d) * .036) solid #fff;
   border-radius: 50%;
-  display: grid;
-  place-items: center;
+}
+/* 누르는 영역은 원 둘레의 셔터 자리 전체로 넓힌다. 테두리 안쪽이 기준이므로 테두리만큼 더 뺀다 */
+#btnShutter::after {
+  content: "";
+  position: absolute;
+  inset: calc(var(--d) * -.036 - var(--ht)) calc(var(--d) * -.036 - var(--hr)) calc(var(--d) * -.036 - var(--hb)) calc(var(--d) * -.036 - var(--hl));
 }
 #btnShutter span {
   display: grid;
   place-items: center;
   color: #000;
-  font-size: calc(var(--c) * 6);
+  font-size: calc(var(--d) * .34);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   width: 100%;
@@ -575,23 +564,20 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   background: #fff;
   transition: transform .1s;
 }
-#btnShutter:active span { transform: scale(.9); }
-/* 셔터 위치 이동 모드: 셔터가 커지고 노란 테두리가 맥동한다. 다른 버튼은 흐려지고 눌리지 않는다 */
+#btnShutter:active span { transform: scale(.94); }
+/* 셔터 위치 이동 모드: 셔터가 노랗게 바뀌고 테두리가 맥동한다. 다른 버튼은 흐려지고 눌리지 않는다.
+   셔터가 하단 영역을 꽉 채우므로 키우지 않고, 맥동도 가장자리 여백 안에 머문다 */
 .moving #btnShutter {
   border-color: var(--accent);
-  transform: scale(1.1);
-  box-shadow: 0 0 0 calc(var(--c) * .8) rgba(255, 204, 0, .35);
   animation: moving 1s ease-in-out infinite alternate;
   cursor: grab;
 }
-.moving #btnShutter span { background: var(--accent); transform: none; }
-.moving #btnThumb, .moving #zoom, .moving #btnFlip, .moving #btnMore { opacity: .35; pointer-events: none; }
-/* 셔터를 줌 칩 사이에 놓았을 때: 줌 칩 띠는 그대로 한 줄이고, 셔터 자리(--zh)만큼 칩 사이를 벌려 그 위에 셔터를 놓는다 */
-[data-split]:not(.side) #btnShutter { position: absolute; z-index: 1; left: calc(var(--sx) - var(--c) * 8.75); bottom: calc(var(--c) * 1.5); margin: 0; }
-[data-split="1"]:not(.side) #zoom button:nth-child(2),
-[data-split="2"]:not(.side) #zoom button:nth-child(3),
-[data-split="3"]:not(.side) #zoom button:nth-child(4) { margin-left: var(--zh, 0px); }
-@keyframes moving { to { box-shadow: 0 0 0 calc(var(--c) * 1.6) rgba(255, 204, 0, .15); } }
+.moving #btnShutter span { background: var(--accent); transform: scale(.94); }
+.moving #controls { opacity: .35; pointer-events: none; }
+@keyframes moving {
+  from { box-shadow: 0 0 0 calc(var(--u) * .3) rgba(255, 204, 0, .5); }
+  to { box-shadow: 0 0 0 calc(var(--u) * .9) rgba(255, 204, 0, .25); }
+}
 
 /* 전면 카메라의 플래시: 찍는 동안 화면을 하얗게 밝힌다 */
 #screenLight { position: fixed; inset: 0; z-index: 3; background: #fff; }
@@ -707,59 +693,40 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   white-space: nowrap;
 }
 
-/* 세로가 모자란 화면: 미리보기 너비를 지키려고 안내 줄까지 셔터 줄 한 줄로 합친다(layout() 이 정함).
-   기본은 왼쪽부터 설정, 썸네일, 줌 칩, 셔터, 전환. 설정 버튼은 여기서도 맨 왼쪽에 고정이다.
-   열 순서(--cols, --zc)는 placeShutter 가 정한다. 높이나 너비를 바꾸면 app.js 의 COMPACT, ROW, placeShutter 도 맞춘다 */
-.compact #bottom {
-  display: grid;
-  grid-template-columns: var(--cols, auto auto minmax(0, 1fr) auto auto);
-  align-items: center;
-  column-gap: calc(var(--c) * 1);
-  padding: calc(var(--c) * .5) calc(var(--c) * 4) calc(var(--c) * 1);
-}
-.compact #controls, .compact #strip { display: contents; }
-.compact #zoom { margin: 0; }
-.compact #zoom button { width: calc(var(--c) * 10); }
-.compact #btnMore { margin: 0; }
-.compact #btnShutter { margin: 0 var(--smr, 0px) 0 var(--sml, calc(var(--c) * 4)); }
-[data-split].compact #btnShutter { bottom: calc(var(--c) * 1); margin: 0; }
-.compact #toast, .compact #tune, .compact #banner { margin-left: var(--dl, 0px); margin-right: var(--dr, 0px); }
-.compact #toast { grid-area: 1 / var(--zc, 3); padding: 0 calc(var(--c) * 1); font-size: calc(var(--c) * 2.9); }
-/* 노출 막대와 배너가 나와 있는 동안 줌 칩은 자리를 비켜 준다 */
-.compact #tune, .compact #banner { grid-area: 1 / var(--zc, 3); inset: 0; flex-wrap: wrap; align-content: center; gap: calc(var(--c) * 1); font-size: calc(var(--c) * 2.6); }
-.compact #ev, .compact #bannerText { flex: 1 0 100%; }
-.compact.tuning #zoom, .compact.bannered #zoom { visibility: hidden; }
+/* 안내 자리가 좁으면 글은 한 줄을 다 쓰고 막대와 버튼은 그 아래로 내려간다 */
+.stack #tune, .stack #banner, .side #tune, .side #banner { flex-wrap: wrap; align-content: center; gap: calc(var(--s) * 1) calc(var(--s) * 2); }
+.stack #ev, .stack #bannerText, .side #ev, .side #bannerText { flex: 1 0 100%; text-align: center; }
+/* 아주 낮고 좁은 화면: 안내가 줌 칩 자리에 나오고, 노출 막대와 배너가 있는 동안 줌 칩은 자리를 비켜 준다 */
+.tight.tuning #zoom, .tight.bannered #zoom { visibility: hidden; }
 
-/* 가로로 넓은 화면: 하단 바를 오른쪽으로 옮긴다 */
+/* 가로로 넓은 화면: 하단 영역을 오른쪽 띠로 옮긴다. 위에서부터 컨트롤(설정, 썸네일, 전환), 가운데에 띠를 꽉 채우는 셔터, 그 아래 안내 */
+.side {
+  --w: calc(var(--u) * 13) !important;
+  --rh: calc(var(--u) * 13) !important;
+  --d: calc(var(--u) * 26) !important;
+  --s: calc(var(--u) * .82) !important;
+  --ht: calc(var(--u) * 4) !important;
+  --hb: calc(var(--u) * 1) !important;
+  --hl: calc(var(--u) * 1) !important;
+  --hr: calc(var(--u) * 1) !important;
+}
 .side #app { flex-direction: row; }
 .side #middle { justify-content: center; }
-.side #bottom {
-  display: flex;
-  flex-direction: column;
-  width: calc(var(--c) * 28);
-  padding: calc(var(--c) * 2) 0;
-}
-.side #strip { position: static; height: calc(var(--c) * 14); }
-/* 가로 화면의 설정 버튼은 오른쪽 띠의 맨 위, 안내 자리에 있다 */
-.side #btnMore { position: absolute; top: calc(var(--c) * 4.25); left: calc(50% - var(--c) * 4.75); margin: 0; }
-.side #toast { inset: calc(var(--c) * 2) 0 auto; height: calc(var(--c) * 14); padding: 0 calc(var(--c) * 1); font-size: calc(var(--c) * 2.8); }
-/* 전환 버튼과 셔터 사이의 빈 곳을 쓴다 */
-.side #tune, .side #banner { inset: auto 0 calc(50% + var(--c) * 2.5); height: calc(var(--c) * 13); flex-wrap: wrap; align-content: center; gap: calc(var(--c) * .6); font-size: calc(var(--c) * 2.5); padding: 0 calc(var(--c) * 1); }
-.side #ev { flex: 1 0 100%; height: calc(var(--c) * 7); }
-.side #bannerText { flex: 1 0 100%; text-align: center; }
-.side #bannerGo { padding: calc(var(--c) * 1.1) calc(var(--c) * 1.6); font-size: calc(var(--c) * 2.2); }
-.side #bannerClose { width: calc(var(--c) * 6); height: calc(var(--c) * 5.4); }
-/* 위에서부터 전환, 셔터, 썸네일 */
-.side #controls { flex: 1; flex-direction: column-reverse; padding: calc(var(--c) * 3) 0; }
-.side #btnFlip { order: 1; }
-.side #btnShutter { order: 0; margin: 0; }
-.side #zoom { order: 0; }
+.side #bottom { width: calc(var(--u) * 28); height: auto; }
+.side #controls { left: calc(var(--u) * 1); top: calc(var(--u) * 2); width: calc(var(--u) * 26); height: auto; flex-wrap: wrap; row-gap: calc(var(--u) * 1); }
+.side #btnShutter { left: calc(var(--u) * 1); top: calc(50% - var(--u) * 13); }
+.side #strip { left: calc(var(--u) * 1); top: calc(50% + var(--u) * 15); width: calc(var(--u) * 26); height: calc(var(--u) * 33); }
 /* 줌 칩은 미리보기 아래 가운데에 놓인다. 눈금은 칩보다 넓게 편다 */
-.side #zoom { flex: none; justify-content: center; gap: calc(var(--c) * 1); height: calc(var(--c) * 10.5); margin: 0; }
-.side #zoom.dialing::before { left: calc(50% - var(--c) * 25); right: auto; width: calc(var(--c) * 50); }
+.side #zoom { justify-content: center; gap: calc(var(--u) * 1); height: calc(var(--u) * 10.5); }
+.side #zoom button { width: calc(var(--u) * 11); height: calc(var(--u) * 10.5); }
+.side #zoom button::before { width: calc(var(--u) * 7.4); height: calc(var(--u) * 7.4); }
+.side #zoom button.on::before { width: calc(var(--u) * 9.2); height: calc(var(--u) * 9.2); }
+.side #zoom button { font-size: calc(var(--u) * 2.9); }
+.side #zoom button.on { font-size: calc(var(--u) * 3.3); }
+.side #zoom.dialing::before { left: calc(50% - var(--u) * 25); right: auto; width: calc(var(--u) * 50); }
 /* 줌 칩을 미리보기 오른쪽에 세운다(layout() 이 정함) */
 .zoom-side #middle { flex-direction: row; }
-.zoom-side #zoom { flex-direction: column; width: calc(var(--c) * 11); height: auto; }
+.zoom-side #zoom { flex-direction: column; width: calc(var(--u) * 11); height: auto; }
 
 /* 눕혀 놓은 줌 눈금 자리는 좁으므로 숫자만 보인다 */
 .zoom-side #zoom.dialing::before { display: none; }
