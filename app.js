@@ -29,6 +29,10 @@ const TRASH_CHECK = 10 * 60 * 1000; // 시간이 지난 것이 있는지 확인�
 const UNDO = 6000; // 되돌리기를 보여 주는 시간(ms)
 const PAGE_GAP = 16; // 보기 화면에서 옆 사진과의 틈(px)
 const EDGE_GUARD = 24; // Safari 의 가장자리 뒤로 가기를 막는 너비(px)
+const VIEW_MAX = 5; // 보기 화면에서 사진을 확대하는 한도
+const VIEW_TAP = 2; // 두 번 눌렀을 때의 배율
+const TAP_TIME = 300; // 이 안(ms)에 떼고, 이 안에 다시 눌러야 두 번 누르기
+const TAP_NEAR = 40; // 두 번째로 누른 곳이 이만큼(px) 안이어야 한다
 const BURST_MAX = 30; // 한 번에 공유할 수 있는 만큼만 연속으로 찍는다
 const BURST_GAP = 100; // ms
 const EV_MAX = 2;
@@ -952,8 +956,11 @@ function endPointer(e) {
 }
 preview.addEventListener('pointerup', endPointer);
 preview.addEventListener('pointercancel', endPointer);
-// iOS Safari 의 페이지 확대 막기
-document.addEventListener('gesturestart', (e) => e.preventDefault());
+// 페이지 확대 막기. iOS Safari 는 viewport 의 user-scalable=no 를 따르지 않는다
+for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
+// 컴퓨터의 트랙패드로 벌리는 동작은 ctrl 을 누른 휠로 온다
+$('viewer').addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
 // 길게 누를 때 뜨는 메뉴를 막는다. 보기 화면의 사진은 길게 눌러 저장할 수 있어야 한다
 $('app').addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -1620,6 +1627,7 @@ function dropMedia(el, url) {
 
 function clearMedia() {
   dropPeeks();
+  resetLook();
   dropMedia(mediaShown(), viewUrl);
   viewUrl = '';
   viewFile = null;
@@ -1635,6 +1643,52 @@ function closeViewer() {
   $('viewer').hidden = true;
   if (stream && track.muted) restart(); // 동영상 재생이 카메라를 멈춘 경우
 }
+
+/* 사진 확대 */
+
+let look = { s: 1, x: 0, y: 0 }; // 배율과, 사진 가운데가 보기 영역 가운데에서 옮겨진 거리(px)
+
+// 사진이 영역보다 커진 만큼만 옮길 수 있게 해서 가장자리 밖이 보이지 않는다. 영역보다 작은 쪽은 가운데에 둔다
+function setLook(el, s, x, y, ease = false) {
+  const box = $('viewerMedia');
+  const { width, height } = box.getBoundingClientRect();
+  const fit = Math.min(width / el.naturalWidth, height / el.naturalHeight);
+  s = clamp(s, 1, VIEW_MAX);
+  const maxX = Math.max(0, (el.naturalWidth * fit * s - width) / 2);
+  const maxY = Math.max(0, (el.naturalHeight * fit * s - height) / 2);
+  look = { s, x: clamp(x, -maxX, maxX), y: clamp(y, -maxY, maxY) };
+  const from = ease && getComputedStyle(el).transform;
+  const to = s > 1 ? `translate(${look.x}px, ${look.y}px) scale(${s})` : '';
+  el.style.transform = to;
+  if (s > 1) box.classList.add('zoomed');
+  // 다 줄어든 뒤에 자르기를 푼다. 먼저 풀면 줄어드는 사진이 버튼을 덮는다
+  const unclip = () => { if (look.s === 1) box.classList.remove('zoomed'); };
+  if (ease) el.animate([{ transform: from }, { transform: to || 'none' }], slideTiming()).finished.catch(() => {}).then(unclip);
+  else unclip();
+}
+
+function resetLook() {
+  look = { s: 1, x: 0, y: 0 };
+  $('viewerMedia').classList.remove('zoomed');
+}
+
+const canZoom = (el) => el?.tagName === 'IMG' && el.naturalWidth > 0;
+
+// 보기 영역의 가운데에서 잰 자리
+function fromCenter(x, y) {
+  const r = $('viewerMedia').getBoundingClientRect();
+  return [x - (r.left + r.right) / 2, y - (r.top + r.bottom) / 2];
+}
+
+// 두 번 누르기: 누른 지점이 그 자리에 남게 확대하고, 확대되어 있으면 맞춤 크기로 돌아간다
+function toggleLook(el, clientX, clientY) {
+  const [x, y] = fromCenter(clientX, clientY);
+  if (look.s > 1) setLook(el, 1, 0, 0, true);
+  else setLook(el, VIEW_TAP, x * (1 - VIEW_TAP), y * (1 - VIEW_TAP), true);
+}
+
+// 화면을 돌리거나 아래 버튼이 늘어 영역이 바뀌면 이동 범위를 다시 맞춘다
+new ResizeObserver(() => { if (look.s > 1 && canZoom(mediaShown())) setLook(mediaShown(), look.s, look.x, look.y); }).observe($('viewerMedia'));
 
 function step(d) {
   viewing = shots[clamp(shots.indexOf(viewing) + d, 0, shots.length - 1)];
@@ -1791,6 +1845,9 @@ function toTrash(from = 0) {
 function flyAway(from) {
   const el = mediaShown();
   if (!el) return;
+  resetLook(); // 확대한 채로 지우면 맞춤 크기에서 날아간다
+  for (const a of el.getAnimations()) a.cancel();
+  el.style.transform = '';
   el.classList.add('gone');
   if (el.tagName === 'VIDEO') el.pause();
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1904,18 +1961,58 @@ $('tClear').addEventListener('click', () => {
 });
 
 // 사진을 옆으로 쓸면 넘기고 위로 쓸어 올리면 휴지통에 넣는다. 처음 움직인 방향으로 축을 정해 손을 뗄 때까지 지킨다.
-// 아래로 움직이기 시작했거나 손가락이 둘이면 어느 쪽으로도 보지 않는다
+// 아래로 움직이기 시작했거나 손가락이 둘이거나 확대되어 있으면 어느 쪽으로도 보지 않는다
 let swipe = null; // { id, x, y, el, axis: '' | 'x' | 'y', move: 축 방향으로 옮긴 거리, speed, at }
+const fingers = new Map(); // 사진을 누르고 있는 손가락
+// 확대하거나 옮기는 중 { el, s, gap: 두 손가락의 처음 배율과 거리 }. 손가락을 모두 뗄 때까지 남아서, 하나 남은 손가락이 넘기기나 휴지통으로 이어지지 않는다
+let zooming = null;
+let viewTap = null; // 움직이지 않고 누르고 있는 손가락 { id, x, y, at }
+let lastTap = null; // 바로 전에 누른 것 { el, x, y, at }
+
+// 두 손가락의 가운데(하나면 그 자리)와 거리
+function grip() {
+  const [a, b = a] = fingers.values();
+  const [x, y] = fromCenter((a.x + b.x) / 2, (a.y + b.y) / 2);
+  return { x, y, gap: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
+}
+function startZoom(el) {
+  for (const a of el.getAnimations()) a.finish(); // 돌아오던 움직임이 손가락을 가리지 않게 한다
+  zooming = { el, s: look.s, gap: grip().gap };
+}
+function moveZoom(e) {
+  const before = grip();
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const { el } = zooming;
+  if (el !== mediaShown() || !canZoom(el)) return;
+  const now = grip();
+  const s = fingers.size > 1 ? clamp(zooming.s * now.gap / zooming.gap, 1, VIEW_MAX) : look.s;
+  // 손가락 사이에 있던 지점이 손가락을 따라온다
+  setLook(el, s, now.x - (before.x - look.x) * s / look.s, now.y - (before.y - look.y) * s / look.s);
+}
+
 $('viewerMedia').addEventListener('pointerdown', (e) => {
-  if (swipe) {
-    endSwipe(false);
+  if (e.isPrimary) { // 첫 손가락이므로 전에 놓친 것이 있으면 지운다
+    fingers.clear();
+    zooming = null;
+  }
+  const again = !!swipe;
+  if (again) endSwipe(false);
+  const el = mediaShown();
+  if (!el || e.button) return;
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  viewTap = fingers.size === 1 && canZoom(el) ? { id: e.pointerId, x: e.clientX, y: e.clientY, at: e.timeStamp } : null;
+  if (!viewTap) lastTap = null;
+  if (fingers.size > 1 || look.s > 1) {
+    startZoom(el);
+    if (canZoom(el)) $('viewerMedia').setPointerCapture(e.pointerId);
     return;
   }
-  const el = mediaShown();
-  if (!el || !e.isPrimary || e.button) return;
+  if (again || !e.isPrimary) return;
   swipe = { id: e.pointerId, x: e.clientX, y: e.clientY, el, axis: '', move: 0, speed: 0, at: e.timeStamp };
 });
 $('viewerMedia').addEventListener('pointermove', (e) => {
+  if (e.pointerId === viewTap?.id && Math.hypot(e.clientX - viewTap.x, e.clientY - viewTap.y) >= 10) viewTap = lastTap = null;
+  if (zooming && fingers.has(e.pointerId)) moveZoom(e);
   if (e.pointerId !== swipe?.id) return;
   const dx = e.clientX - swipe.x;
   const dy = e.clientY - swipe.y;
@@ -1967,8 +2064,30 @@ function endSwipe(done, now = 0) {
   if (done && (fast || move < -$('viewerMedia').clientHeight * 0.22)) toTrash(move);
   else if (move < 0) el.animate([{ transform: `translateY(${move}px)` }, { transform: 'none' }], { duration: 200, easing: 'ease-out' });
 }
-window.addEventListener('pointerup', (e) => { if (e.pointerId === swipe?.id) endSwipe(true, e.timeStamp); });
-window.addEventListener('pointercancel', (e) => { if (e.pointerId === swipe?.id) endSwipe(false); });
+function endFinger(e, done) {
+  if (e.pointerId === swipe?.id) endSwipe(done, e.timeStamp);
+  if (!fingers.delete(e.pointerId)) return;
+  if (zooming && fingers.size) { // 남은 손가락으로 이어서 옮긴다
+    zooming.s = look.s;
+    zooming.gap = grip().gap;
+  } else {
+    // 거의 맞춤 크기면 마저 줄여서 다시 쓸어 넘길 수 있게 한다
+    if (zooming && look.s > 1 && look.s < 1.05) setLook(mediaShown(), 1, 0, 0, true);
+    zooming = null;
+  }
+  const tap = viewTap;
+  viewTap = null;
+  const el = mediaShown();
+  if (!done || tap?.id !== e.pointerId || !canZoom(el) || e.timeStamp - tap.at > TAP_TIME) {
+    lastTap = null;
+    return;
+  }
+  const twice = lastTap?.el === el && tap.at - lastTap.at < TAP_TIME && Math.hypot(tap.x - lastTap.x, tap.y - lastTap.y) < TAP_NEAR;
+  lastTap = twice ? null : { el, x: tap.x, y: tap.y, at: e.timeStamp };
+  if (twice) toggleLook(el, tap.x, tap.y);
+}
+window.addEventListener('pointerup', (e) => endFinger(e, true));
+window.addEventListener('pointercancel', (e) => endFinger(e, false));
 // Safari 의 화면 가장자리 뒤로 가기가 사진 넘기기를 가로채지 않게 한다. 가장자리에서만 막아 사진을 길게 누르는 메뉴는 그대로 둔다
 $('viewerMedia').addEventListener('touchstart', (e) => {
   const x = e.touches[0].clientX;
