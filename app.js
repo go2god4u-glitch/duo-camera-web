@@ -47,6 +47,9 @@ const MOVE_HOLD = 1000; // 셔터를 이만큼(ms) 움직이지 않고 누르고
 const MOVE_SLOP = 10; // 그 사이 이만큼(px) 넘게 움직이면 길게 누르기로 치지 않는다
 const TOUCH = 44; // 컨트롤 줄의 버튼 한 칸(px). 자리가 모자라면 TOUCH_MIN 까지 좁힌다
 const TOUCH_MIN = 40;
+const THUMB_GAP = 18; // 셔터와 사진 보기 썸네일 사이(px). 손가락 하나
+const THUMB_CLEAR = 4; // 썸네일과 컨트롤 줄 사이(px)
+const THUMB_SIZE = 440; // 저장하는 썸네일의 한 변(화소). 화면의 약 147px 를 3배 화면에서 또렷하게
 
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent)
   || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -197,10 +200,10 @@ function layout() {
   const side = W > H;
   root.style.setProperty('--u', `${u}px`);
   root.classList.toggle('side', side);
-  // 세로 화면의 줌 칩은 컨트롤 줄의 썸네일 옆, 가로 화면에서는 미리보기 아래나 옆
+  // 세로 화면의 줌 칩은 컨트롤 줄의 설정 옆, 가로 화면에서는 미리보기 아래나 옆
   if (side !== ($('zoom').parentNode === $('middle'))) {
     if (side) preview.after($('zoom'));
-    else $('btnThumb').after($('zoom'));
+    else $('btnMore').after($('zoom'));
   }
   if (side) root.classList.remove('tight', 'stack');
   else placeControls(u, innerW, bottomHeight(u, innerW, innerH));
@@ -235,13 +238,14 @@ function bottomHeight(u, innerW, innerH) {
   return Math.floor(Math.max(least, innerH - innerW / widest));
 }
 
-// 세로 화면의 하단 영역(v25): 왼쪽 위에 컨트롤 줄(설정, 썸네일, 줌 칩, 전환), 오른쪽에 위아래를 꽉 채우는 셔터, 남는 곳에 안내 자리(#strip).
+// 세로 화면의 하단 영역(v27): 왼쪽 위에 컨트롤 줄(설정, 줌 칩, 전환), 오른쪽에 위아래를 꽉 채우는 셔터, 그 바로 왼쪽에 큰 썸네일, 남는 곳에 안내 자리(#strip).
 // 셔터는 컨트롤 줄에 닿지 않는 범위에서 좌우로만 움직인다. 폭이 좁아 꽉 채울 수 없으면 셔터를 컨트롤 줄 아래에 최대한 크게 놓는다.
 // 값은 px 이고 기준은 하단 영역의 왼쪽 위
 let shutterNow = 1; // 지금 화면에 놓인 셔터 가운데(너비의 비율)
 let moving = null; // 셔터 위치 이동 모드 { id: 끌고 있는 손가락, grab: 손가락과 셔터 가운데의 차이, x: 옮기는 중인 자리, from: 들어올 때의 자리 }
 function placeControls(u, innerW, height) {
   const count = Math.max(1, $('zoom').childElementCount);
+  // 썸네일이 줄에 있던 v26 까지의 칸 수. 셔터의 크기와 이동 범위가 그대로이도록 바꾸지 않는다.
   const cells = 3 + Math.max(3, count); // 렌즈가 두 개인 카메라로 바꿔도 셔터가 움직이지 않게 칩 세 개 자리를 둔다
   const edge = u; // 화면 가장자리와 셔터 사이
   const pad = u * 1.2; // 컨트롤 줄의 왼쪽
@@ -275,44 +279,100 @@ function placeControls(u, innerW, height) {
     ].sort((a, b) => size(b) - size(a))[0];
     at = { ...at, ...fit(at.w, at.d) };
   }
-  const { w, h, d, r, top, right, hi, kind } = at;
+  const { w, h, d, r, low, top, right, hi, kind } = at;
   let { lo } = at;
-  // 줄 아래가 낮으면 안내는 줄과 셔터 사이에, 거기도 좁으면 줌 칩 자리에 잠깐 나온다
+  // 줄 아래가 낮으면 안내가 줄과 셔터 사이에 나올 만큼 셔터를 덜 옮긴다
   const gapMin = 130 + gap * 2;
-  const inline = kind === 'beside' && at.low && hi - r - right >= gapMin;
-  const tight = kind === 'beside' && at.low && !inline;
+  const inline = kind === 'beside' && low && hi - r - right >= gapMin;
   if (inline) lo = Math.max(lo, right + gapMin + r);
 
   const want = moving ? moving.x : settings.shutterX;
   const x = want == null ? hi : clamp((Number(want) || 0) * innerW, Math.min(lo, hi), hi);
   shutterNow = x / innerW;
 
-  const below = top + h + gap / 2;
-  const leftRoom = x - r - reach - pad;
-  const rightRoom = innerW - pad - (x + r + reach);
-  const flip = kind === 'under' && rightRoom > leftRoom; // 셔터를 왼쪽으로 옮기면 안내는 오른쪽에 나온다
-  const strip = tight ? { l: pad + w * 2, t: top, w: w * count, h }
-    : inline ? { l: right + gap, t: edge, w: x - r - reach - right - gap, h: height - edge * 2 }
-      : kind === 'between' ? { l: pad, t: below, w: innerW - pad * 2, h: at.note }
-        : { l: flip ? x + r + reach : pad, t: below, w: flip ? rightRoom : leftRoom, h: height - edge - below };
-  // 안내의 글자 단위. 좁으면 글과 버튼을 여러 줄로 쌓는다
-  const line = Math.min(u, strip.h / 9);
-  const stack = strip.w < line * 80;
-  const unit = stack ? Math.min(u, strip.h / 17, strip.w / 34) : line;
+  // 셔터가 정해진 뒤에 나머지를 그 둘레에 놓는다. 썸네일을 셔터와 나란히 놓을 높이가 모자라면 컨트롤 줄을 조금 낮추고 올린다
+  const sl = x - r;
+  const sr = x + r;
+  const cy = height - edge - r;
+  const rowRight = right - w; // 셔터의 자리는 예전처럼 여섯 칸으로 재지만, 줄에는 썸네일이 빠진 다섯 칸만 있다
+  const rows = low ? [[h, top]] : [[h, top], [TOUCH, top], [TOUCH, 2], [TOUCH_MIN, 2]].map(([a, b]) => [Math.min(a, h), Math.min(b, top)]);
+  const [rh, rt] = rows.find(([a, b]) => 2 * (cy - a - b - THUMB_CLEAR) >= d * 0.6) || rows[Math.min(2, rows.length - 1)];
+  const floor = rt + rh + THUMB_CLEAR;
+  const thumb = placeThumb({ innerW, height, edge, pad, low, d, r, x, cy, rowRight, floor });
+  const thumbRight = thumb.l + thumb.s;
+  const onLeft = thumb.l + thumb.s / 2 < x;
+
+  // 안내 자리의 후보 가운데 글자가 가장 커지는 곳을 쓴다. 어느 것도 줄, 썸네일, 셔터 원에 닿지 않는다
+  const below = rt + rh + gap / 2;
+  const end = height - edge;
+  const near = Math.min(reach, THUMB_GAP / 2); // 썸네일 쪽으로 넓히는 누르는 영역은 사이의 절반까지만
+  const from = Math.max(sr + reach, onLeft ? 0 : thumbRight + gap);
+  const to = Math.min(sl - reach, onLeft ? thumb.l - gap : innerW);
+  const foot = thumb.t + thumb.s + gap / 2; // 썸네일 아래
+  const half = Math.sqrt(Math.max(0, (r + gap) ** 2 - Math.max(0, foot - cy) ** 2)); // 그 높이에서 셔터 원의 반너비
+  const spots = [
+    { l: pad, t: below, w: innerW - pad * 2, h: Math.min(end - d, thumb.t) - gap / 2 - below }, // 줄과 셔터 사이
+    { l: pad, t: below, w: to - pad, h: end - below }, // 왼쪽
+    { l: from, t: below, w: innerW - pad - from, h: end - below, right: true }, // 오른쪽
+    onLeft ? { l: pad, t: foot, w: x - half - pad, h: end - foot } : { l: x + half, t: foot, w: innerW - pad - x - half, h: end - foot, right: true },
+    { l: rowRight + gap, t: edge, w: to - rowRight - gap, h: end - edge }, // 줄 옆
+  ].map((o) => {
+    // 안내의 글자 단위. 좁으면 글과 버튼을 여러 줄로 쌓는다
+    const line = Math.min(u, o.h / 9, o.w / 80);
+    const pile = Math.min(u, o.h / 17, o.w / 34);
+    return { ...o, unit: Math.max(line, pile), stack: pile > line };
+  });
+  let strip = spots.reduce((a, b) => (b.unit > a.unit ? b : a));
+  const tight = strip.unit < 1.8; // 자리가 없으면 줌 칩 자리에 잠깐 나온다
+  if (tight) strip = { l: pad + w, t: rt, w: w * count, h: rh, unit: Math.min(u, rh / 17, w * count / 34), stack: true };
 
   root.classList.toggle('tight', tight);
-  root.classList.toggle('stack', stack);
+  root.classList.toggle('stack', strip.stack);
   const set = (vars) => { for (const [name, v] of Object.entries(vars)) root.style.setProperty(`--${name}`, `${v}px`); };
   set({
-    bh: height, w, rh: h, rt: top, rl: pad,
-    d, sx: x - r, sy: height - edge - d,
-    tl: strip.l, tt: strip.t, tw: strip.w, th: strip.h, s: unit,
-    // 셔터 둘레의 누르는 영역. 안내가 없는 쪽은 화면 끝까지, 컨트롤 줄과 겹치는 곳은 줄이 위에 있어 줄이 눌린다
-    hl: flip ? x - r : reach,
-    hr: flip ? reach : innerW - x - r,
-    ht: kind === 'beside' ? height - edge - d : gap / 2,
+    bh: height, w, rh, rt, rl: pad, c: Math.min(w, rh),
+    d, sx: sl, sy: end - d,
+    px: thumb.l, py: thumb.t, ps: thumb.s,
+    tl: strip.l, tt: strip.t, tw: strip.w, th: strip.h, s: strip.unit,
+    // 셔터 둘레의 누르는 영역. 썸네일이나 안내가 없는 쪽은 화면 끝까지, 컨트롤 줄과 겹치는 곳은 줄이 위에 있어 줄이 눌린다
+    hl: onLeft ? near : strip.right ? sl : reach,
+    hr: !onLeft ? near : strip.right ? reach : innerW - sr,
+    ht: kind === 'beside' ? end - d : gap / 2,
     hb: edge,
   });
+}
+
+// 사진 보기 썸네일(v27)의 자리와 크기. 셔터 왼쪽에 THUMB_GAP 만큼 띄우고 세로 가운데를 셔터에 맞춘다. 왼쪽이 모자라면 오른쪽에 놓는다.
+// 셔터의 크기와 이동 범위는 바꾸지 않으므로, 좁은 화면에서는 썸네일이 남는 자리에 맞게 작아진다
+function placeThumb({ innerW, height, edge, pad, low, d, r, x, cy, rowRight, floor }) {
+  const big = Math.min(d, Math.max(TOUCH_MIN, d * 0.65));
+  const enough = Math.min(d, Math.max(TOUCH_MIN, d * 0.6));
+  if (low) { // 줄이 셔터와 같은 높이에 있는 낮은 화면. 줄과 셔터 사이에 놓고, 모자라면 간격부터 줄인다
+    const room = x - r - rowRight - 2;
+    const s = Math.min(big, room - 4);
+    return { l: x - r - Math.min(THUMB_GAP, room - s) - s, t: cy - s / 2, s };
+  }
+  const beside = (left) => {
+    let s = Math.min(big, left ? x - r - THUMB_GAP - pad : innerW - pad - x - r - THUMB_GAP);
+    const at = () => (left ? x - r - THUMB_GAP - s : x + r + THUMB_GAP);
+    let t = cy - s / 2;
+    if (at() < rowRight + THUMB_CLEAR && t < floor) { // 컨트롤 줄 밑에 들어간다
+      const middle = 2 * (cy - floor);
+      s = Math.min(s, middle >= Math.min(s, d * 0.6) ? middle : Math.min(enough, height - edge - floor));
+      t = Math.max(floor, cy - s / 2);
+    }
+    return { l: at(), t, s };
+  };
+  const left = beside(true);
+  if (left.s >= enough) return left;
+  const right = beside(false);
+  const best = left.s >= right.s ? left : right;
+  if (best.s >= TOUCH_MIN) return best;
+  // 셔터가 너비를 거의 다 쓰는 좁은 화면: 셔터 원 밖의 아래 구석에 들어가는 만큼
+  const side = best === left ? x - pad : innerW - pad - x;
+  let s = Math.min(enough, height - edge - floor);
+  while (s > TOUCH_MIN && Math.hypot(side - s, r - s) < r + THUMB_GAP) s -= 1;
+  return { l: best === left ? pad : innerW - pad - s, t: height - edge - s, s };
 }
 
 // 저장과 똑같은 크롭이 촬영 프레임(#preview)에 꼭 맞도록 스트림 전체를 놓는다. 프레임 밖은 남는 영역이다
@@ -995,9 +1055,9 @@ const toJpeg = (canvas) => new Promise((resolve, reject) => {
 
 function makeThumb(source, w, h) {
   const c = document.createElement('canvas');
-  c.width = c.height = 160;
+  c.width = c.height = THUMB_SIZE;
   const crop = coverCrop(w, h, 1);
-  c.getContext('2d').drawImage(source, crop.x, crop.y, crop.w, crop.h, 0, 0, 160, 160);
+  c.getContext('2d').drawImage(source, crop.x, crop.y, crop.w, crop.h, 0, 0, THUMB_SIZE, THUMB_SIZE);
   const url = c.toDataURL('image/jpeg', 0.8);
   release(c);
   return url;

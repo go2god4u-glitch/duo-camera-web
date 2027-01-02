@@ -1,8 +1,9 @@
 /* --u: 화면 크기에서 계산한 기준 단위(app.js 의 layout 이 갱신). 모든 크기는 --u 의 배수다.
-   --w: 컨트롤 줄의 버튼 한 칸, --s: 안내의 글자 단위. 세로 화면에서는 app.js 의 placeControls 가 하단 영역의 모든 자리를 px 로 정한다. */
+   --w: 컨트롤 줄의 버튼 한 칸, --c: 그 안에 보이는 원의 기준(줄이 낮아지면 함께 작아진다), --s: 안내의 글자 단위. 세로 화면에서는 app.js 의 placeControls 가 하단 영역의 모든 자리를 px 로 정한다. */
 :root {
   --u: min(1vmin, .5vmax);
   --w: calc(var(--u) * 13);
+  --c: var(--w);
   --s: calc(var(--u) * .82);
   --glass: rgba(120, 120, 128, .28);
   --accent: #ffcc00;
@@ -338,7 +339,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   #level.on .scope, #level.on .dot, #level.on .scope::after, #level.on[data-hud] .pitch { animation: none; }
 }
 
-/* 줌 칩. 세로 화면에서는 컨트롤 줄의 썸네일과 전환 사이에 놓이고, 가로 화면에서는 layout() 이 미리보기 아래로 옮긴다 */
+/* 줌 칩. 세로 화면에서는 컨트롤 줄의 설정과 전환 사이에 놓이고, 가로 화면에서는 layout() 이 미리보기 아래로 옮긴다 */
 #zoom {
   position: relative;
   flex: none;
@@ -361,14 +362,14 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   position: absolute;
   inset: 0;
   z-index: -1;
-  width: calc(var(--w) * .76);
-  height: calc(var(--w) * .76);
+  width: calc(var(--c) * .76);
+  height: calc(var(--c) * .76);
   margin: auto;
   border-radius: 50%;
   background: var(--glass);
 }
 #zoom button.on { color: var(--accent); font-size: calc(var(--w) * .34); }
-#zoom button.on::before { width: calc(var(--w) * .92); height: calc(var(--w) * .92); }
+#zoom button.on::before { width: calc(var(--c) * .92); height: calc(var(--c) * .92); }
 
 /* 칩을 누른 채 밀면 나오는 줌 눈금. 줌 칩 자리 안에만 그려 옆 버튼과 겹치지 않는다 */
 #zoom.dialing button { visibility: hidden; }
@@ -420,7 +421,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   font-weight: 700;
 }
 
-/* 하단 영역(v25): 왼쪽 위에 컨트롤 줄, 오른쪽에 위아래를 꽉 채우는 셔터, 남는 곳에 안내 자리.
+/* 하단 영역(v27): 왼쪽 위에 컨트롤 줄, 오른쪽에 위아래를 꽉 채우는 셔터, 그 왼쪽에 큰 썸네일, 남는 곳에 안내 자리.
    자리와 크기는 app.js 의 placeControls 가 정한다 */
 #bottom { position: relative; flex: none; height: var(--bh); }
 #strip {
@@ -488,7 +489,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 }
 #toast.show { opacity: 1; }
 
-/* 컨트롤 줄: 왼쪽부터 설정(맨 왼쪽), 썸네일, 줌 칩, 전환. 셔터의 누르는 영역보다 위에 있어 줄 안을 눌러도 찍히지 않는다.
+/* 컨트롤 줄: 왼쪽부터 설정(맨 왼쪽), 줌 칩, 전환. 셔터의 누르는 영역보다 위에 있어 줄 안을 눌러도 찍히지 않는다.
    누르는 영역은 한 칸 전체, 보이는 원은 그보다 조금 작다 */
 #controls {
   position: absolute;
@@ -498,7 +499,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   height: var(--rh);
   display: flex;
 }
-#btnMore, #btnThumb, #btnFlip {
+#btnMore, #btnFlip {
   position: relative;
   z-index: 0;
   flex: none;
@@ -507,24 +508,40 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   display: grid;
   place-items: center;
 }
-#btnMore::before, #btnThumb::before, #btnFlip::before, #btnThumb img {
+#btnMore::before, #btnFlip::before {
   content: "";
   position: absolute;
   inset: 0;
+  z-index: -1;
   margin: auto;
-  width: calc(var(--w) * .88);
-  height: calc(var(--w) * .88);
+  width: calc(var(--c) * .88);
+  height: calc(var(--c) * .88);
   border-radius: 50%;
+  background: var(--glass);
 }
-#btnMore::before, #btnThumb::before, #btnFlip::before { z-index: -1; background: var(--glass); }
-#btnMore svg, #btnThumb svg, #btnFlip svg { width: calc(var(--w) * .5); height: calc(var(--w) * .5); }
+#btnMore svg, #btnFlip svg { width: calc(var(--c) * .5); height: calc(var(--c) * .5); }
 #btnMore svg { stroke-width: 1.7; }
 #btnMore.on { color: var(--accent); }
-#btnThumb img { object-fit: cover; pointer-events: none; }
+/* 사진 보기 썸네일(v27): 셔터 바로 왼쪽의 큰 둥근 사각형. 셔터의 넓힌 누르는 영역보다 위에 있어 썸네일을 눌러도 찍히지 않는다 */
+#btnThumb {
+  position: absolute;
+  z-index: 1;
+  left: var(--px);
+  top: var(--py);
+  width: var(--ps);
+  height: var(--ps);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 18%;
+  background: var(--glass);
+}
+#btnThumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+#btnThumb svg { width: 42%; height: 42%; }
 #badge {
   position: absolute;
-  top: 0;
-  right: 0;
+  top: 6%;
+  right: 6%;
   min-width: calc(var(--u) * 5.4);
   padding: 0 calc(var(--u) * 1.2);
   border-radius: calc(var(--u) * 2.7);
@@ -573,7 +590,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
   cursor: grab;
 }
 .moving #btnShutter span { background: var(--accent); transform: scale(.94); }
-.moving #controls { opacity: .35; pointer-events: none; }
+.moving #controls, .moving #btnThumb { opacity: .35; pointer-events: none; }
 @keyframes moving {
   from { box-shadow: 0 0 0 calc(var(--u) * .3) rgba(255, 204, 0, .5); }
   to { box-shadow: 0 0 0 calc(var(--u) * .9) rgba(255, 204, 0, .25); }
@@ -699,9 +716,10 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 /* 아주 낮고 좁은 화면: 안내가 줌 칩 자리에 나오고, 노출 막대와 배너가 있는 동안 줌 칩은 자리를 비켜 준다 */
 .tight.tuning #zoom, .tight.bannered #zoom { visibility: hidden; }
 
-/* 가로로 넓은 화면: 하단 영역을 오른쪽 띠로 옮긴다. 위에서부터 컨트롤(설정, 썸네일, 전환), 가운데에 띠를 꽉 채우는 셔터, 그 아래 안내 */
+/* 가로로 넓은 화면: 하단 영역을 오른쪽 띠로 옮긴다. 위에서부터 컨트롤(설정, 전환), 가운데에 띠를 꽉 채우는 셔터, 그 바로 위에 썸네일, 아래에 안내 */
 .side {
   --w: calc(var(--u) * 13) !important;
+  --c: var(--w) !important;
   --rh: calc(var(--u) * 13) !important;
   --d: calc(var(--u) * 26) !important;
   --s: calc(var(--u) * .82) !important;
@@ -714,6 +732,16 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: roun
 .side #middle { justify-content: center; }
 .side #bottom { width: calc(var(--u) * 28); height: auto; }
 .side #controls { left: calc(var(--u) * 1); top: calc(var(--u) * 2); width: calc(var(--u) * 26); height: auto; flex-wrap: wrap; row-gap: calc(var(--u) * 1); }
+.side #btnThumb {
+  --gap: clamp(16px, var(--u) * 4.5, 20px);
+  left: 50%;
+  top: auto;
+  bottom: calc(50% + var(--u) * 13 + var(--gap));
+  width: auto;
+  height: min(var(--u) * 15.6, 50% - var(--u) * 28.5 - var(--gap)); /* 낮으면 컨트롤에 닿지 않게 줄인다 */
+  aspect-ratio: 1;
+  transform: translateX(-50%);
+}
 .side #btnShutter { left: calc(var(--u) * 1); top: calc(50% - var(--u) * 13); }
 .side #strip { left: calc(var(--u) * 1); top: calc(50% + var(--u) * 15); width: calc(var(--u) * 26); height: calc(var(--u) * 33); }
 /* 줌 칩은 미리보기 아래 가운데에 놓인다. 눈금은 칩보다 넓게 편다 */
