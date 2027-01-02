@@ -16,6 +16,16 @@
       "category": "photo-video",
       "versions": [
         {
+          "version": "1.0.20",
+          "buildVersion": "20",
+          "date": "2027-01-02T04:08:22Z",
+          "localizedDescription": "자동 빌드 20",
+          "downloadURL": "https://github.com/go2god4u-glitch/duo-camera-web/releases/download/build-20/DuoCamera-unsigned.ipa",
+          "size": 785343,
+          "sha256": "dcd120ac7a4c99d8e9334475cca2c1826f6ee98766e4d229dfb87e5c4b989519",
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.19",
           "buildVersion": "19",
           "date": "2027-01-02T03:50:31Z",
@@ -104,16 +114,6 @@
           "size": 677633,
           "sha256": "d53487505fe9399522118fa0a5362dc5655cb5c59e4aa77a5d2fa1012d5b44ad",
           "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.0.10",
-          "buildVersion": "10",
-          "date": "2027-01-01T07:31:30Z",
-          "localizedDescription": "자동 빌드 10",
-          "downloadURL": "https://github.com/go2god4u-glitch/duo-camera-web/releases/download/build-10/DuoCamera-unsigned.ipa",
-          "size": 677397,
-          "sha256": "c12ead144716b6f1283f1bbc12b01012cdc116dc1052d72aa44c7f347340d480",
-          "minOSVersion": "17.0"
         }
       ],
       "appPermissions": {
@@ -122,7 +122,7 @@
           "NSCameraUsageDescription": "사진을 찍기 위해 카메라를 사용합니다.",
           "NSMicrophoneUsageDescription": "라이브 포토에 소리를 담기 위해 마이크를 사용합니다.",
           "NSPhotoLibraryAddUsageDescription": "찍은 사진을 사진 앱에 저장합니다.",
-          "NSPhotoLibraryUsageDescription": "이 앱에서 찍은 사진을 사진 앱에서도 삭제할 때만 사용합니다. 허용하지 않아도 저장은 됩니다."
+          "NSPhotoLibraryUsageDescription": "이 앱에서 찍은 사진을 사진 앱에서도 삭제하거나, 확대할 때 완성된 원본을 읽는 데만 사용합니다. 허용하지 않아도 저장은 됩니다."
         }
       }
     }
